@@ -4,20 +4,16 @@ import { FaStar, FaGem, FaUserTie, FaCalendarAlt, FaPercent, FaChevronLeft, FaCh
 import PageTransition from '../components/PageTransition';
 import ServicesBentoGrid from '../components/ServicesBentoGrid';
 import API from '../utils/api';
+import { getCached, setCached, formatDuration } from '../utils/dataCache';
 
+// Removed static dummy testimonials
 
-const testimonials = [
-  { name: 'Amina Tariq',  review: 'Absolutely stunning bridal makeup! The team made my wedding day truly magical.', rating: 5 },
-  { name: 'Rabia Butt',   review: 'Best salon experience in Burewala. The gold facial left my skin glowing for weeks!', rating: 5 },
-  { name: 'Nadia Shah',   review: 'Professional staff and luxurious ambiance. Their aromatherapy massage is divine.', rating: 4 },
-  { name: 'Saira Malik',  review: 'The nail art here is incredible! So creative and the designs last for weeks.', rating: 5 },
-];
 
 const whyChooseUs = [
-  { icon: FaGem,          title: 'Premium Products',  desc: 'We use only the finest international beauty products for exceptional results.' },
-  { icon: FaUserTie,      title: 'Expert Staff',       desc: 'Our skilled professionals bring years of experience and artistic vision.' },
-  { icon: FaCalendarAlt,  title: 'Easy Booking',       desc: 'Book appointments online with our simple, stress-free process.' },
-  { icon: FaPercent,      title: 'Best Deals',         desc: 'Enjoy exclusive packages and seasonal deals for premium savings.' },
+  { icon: FaGem, title: 'Premium Products', desc: 'We use only the finest international beauty products for exceptional results.' },
+  { icon: FaUserTie, title: 'Expert Staff', desc: 'Our skilled professionals bring years of experience and artistic vision.' },
+  { icon: FaCalendarAlt, title: 'Easy Booking', desc: 'Book appointments online with our simple, stress-free process.' },
+  { icon: FaPercent, title: 'Best Deals', desc: 'Enjoy exclusive packages and seasonal deals for premium savings.' },
 ];
 
 const HOME_SEQUENCES = ['Royal Beauty Saloon', 'Burewala, Pakistan'];
@@ -25,22 +21,23 @@ const HOME_SEQUENCES = ['Royal Beauty Saloon', 'Burewala, Pakistan'];
 export default function Home() {
   const navigate = useNavigate();
   const [testimonialIndex, setTestimonialIndex] = useState(0);
-  const [previewServices,  setPreviewServices]  = useState([]);
-  const [previewDeals,     setPreviewDeals]     = useState([]);
+  const [testimonials, setTestimonials] = useState([]);
+  const [previewServices, setPreviewServices] = useState(() => getCached('home_services') || []);
+  const [previewDeals, setPreviewDeals] = useState(() => getCached('home_deals') || []);
   const [currentSlide, setCurrentSlide] = useState(0);
   const twRef = useRef(null);
 
   const heroImages = [
-    'https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1600&q=80',
-    'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=1600&q=80',
-    'https://images.unsplash.com/photo-1487412947147-5cebf100ffc2?w=1600&q=80',
-    'https://images.unsplash.com/photo-1562322140-8baeececf3df?w=1600&q=80',
-    'https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1?w=1600&q=80'
+    'https://images.unsplash.com/photo-1560066984-138dadb4c035?w=900&q=75&auto=format',
+    'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=900&q=75&auto=format',
+    'https://images.unsplash.com/photo-1487412947147-5cebf100ffc2?w=900&q=75&auto=format',
+    'https://images.unsplash.com/photo-1562322140-8baeececf3df?w=900&q=75&auto=format',
+    'https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1?w=900&q=75&auto=format'
   ];
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setCurrentSlide(prev => 
+      setCurrentSlide(prev =>
         prev === heroImages.length - 1 ? 0 : prev + 1
       )
     }, 4000)
@@ -77,21 +74,50 @@ export default function Home() {
 
 
 
-  // Fetch data
+  // Fetch data (with in-memory cache for instant revisits)
   useEffect(() => {
+    const cachedServices = getCached('home_services');
+    const cachedDeals = getCached('home_deals');
+    if (cachedServices) setPreviewServices(cachedServices);
+    if (cachedDeals) setPreviewDeals(cachedDeals);
+
+    // Always refresh in background
     Promise.all([API.get('/services'), API.get('/deals')]).then(([sRes, dRes]) => {
-      setPreviewServices((sRes.data.data || sRes.data).filter(s => s.status === 'active').slice(0, 6));
-      setPreviewDeals((dRes.data.data || dRes.data).filter(d => d.status === 'active').slice(0, 3));
-    }).catch(() => {});
+      const svcs = (sRes.data.data || sRes.data).filter(s => s.status === 'active').slice(0, 6);
+      const now = new Date();
+      const deals = (dRes.data.data || dRes.data)
+        .filter(d => d.status === 'active' && new Date(d.endDate) >= now)
+        .slice(0, 3);
+      setPreviewServices(svcs);
+      setPreviewDeals(deals);
+      setCached('home_services', svcs);
+      setCached('home_deals', deals);
+    }).catch((err) => {
+      console.error('Failed to load backend data:', err);
+    });
+
+    // Fetch approved reviews for testimonials
+    API.get('/customer/reviews')
+      .then(res => {
+        const liveReviews = (res.data.data || []).filter(r => r.rating >= 1);
+        setTestimonials(
+          liveReviews.slice(0, 8).map(r => ({
+            name: r.customerName || 'Happy Client',
+            review: r.comment?.trim() || '✨ A wonderful experience at Royal Beauty Saloon!',
+            rating: r.rating,
+          }))
+        );
+      })
+      .catch(() => { /* keep empty */ });
   }, []);
 
   const petals = useMemo(() => Array.from({ length: 10 }, (_, i) => ({
     id: i,
     left: `${Math.random() * 100}%`,
-    top:  `${60 + Math.random() * 40}%`,
-    delay:    `${Math.random() * 8}s`,
+    top: `${60 + Math.random() * 40}%`,
+    delay: `${Math.random() * 8}s`,
     duration: `${6 + Math.random() * 4}s`,
-    size:     `${8 + Math.random() * 8}px`,
+    size: `${8 + Math.random() * 8}px`,
   })), []);
 
   return (
@@ -109,41 +135,49 @@ export default function Home() {
         }
       `}</style>
 
-      <section style={{
+      <section className="hero-section" style={{
         position: 'relative',
+        top: 0,
+        left: 0,
         width: '100%',
         height: '100vh',
-        marginTop: 0,
-        paddingTop: 0,
         overflow: 'hidden',
       }}>
-        {/* Slide images — each fills entire section */}
-        {heroImages.map((img, index) => (
-          <div key={index} style={{
+        {/* Slide images — only render current + next for performance */}
+        {heroImages.map((img, index) => {
+          const isActive = currentSlide === index;
+          const isNext = (currentSlide + 1) % heroImages.length === index;
+          if (!isActive && !isNext && index !== 0) return null;
+          return (
+            <div key={index} style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              backgroundImage: `url(${img})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center center',
+              backgroundRepeat: 'no-repeat',
+              opacity: isActive ? 1 : 0,
+              transition: 'opacity 1.2s ease-in-out',
+              zIndex: isActive ? 1 : 0,
+              willChange: 'opacity',
+            }} />
+          );
+        })}
+
+        {/* Dark overlay */}
+        <div 
+          className="hero-overlay"
+          style={{
             position: 'absolute',
             top: 0,
             left: 0,
             width: '100%',
             height: '100%',
-            backgroundImage: `url(${img})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center center',
-            backgroundRepeat: 'no-repeat',
-            opacity: currentSlide === index ? 1 : 0,
-            transition: 'opacity 1.2s ease-in-out',
-            zIndex: currentSlide === index ? 1 : 0,
-          }} />
-        ))}
-
-        {/* Dark overlay */}
-        <div style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          background: 'rgba(28,10,26,0.55)',
-          zIndex: 2,
+            background: 'linear-gradient(to bottom, rgba(28,10,26,0.85) 0%, rgba(28,10,26,0.55) 25%, rgba(28,10,26,0.4) 100%)',
+            zIndex: 2,
         }} />
 
         {/* Hero content — full overlay, centered */}
@@ -209,7 +243,7 @@ export default function Home() {
             Beauty Experience<br />Like No Other
           </h2>
 
-          <p style={{ fontFamily: '"DM Sans", sans-serif', fontSize: 14, color: 'rgba(255,255,255,0.82)', marginBottom: 26, maxWidth: 360 }}>
+          <p style={{ fontFamily: '"DM Sans", sans-serif', fontSize: 18, color: 'rgba(255,255,255,0.82)', marginBottom: 26, maxWidth: 360 }}>
             Our talented specialists are ready to make you feel beautiful.
           </p>
 
@@ -292,7 +326,7 @@ export default function Home() {
             </div>
             <h2 style={{ fontFamily: 'Cormorant Garamond', fontSize: 'clamp(36px, 6vw, 72px)', fontWeight: 700, background: 'linear-gradient(135deg, #C9748A 0%, #D4A853 50%, #9B4F9E 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text', margin: 0, lineHeight: 1.2, display: 'inline-block' }}>Why Choose Us</h2>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 20 }}>
+          <div className="why-choose-grid">
             {whyChooseUs.map((item, i) => (
               <div
                 key={i}
@@ -313,6 +347,18 @@ export default function Home() {
         </div>
 
         <style>{`
+          .why-choose-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+          }
+          @media (max-width: 992px) {
+            .why-choose-grid { grid-template-columns: repeat(2, 1fr); }
+          }
+          @media (max-width: 576px) {
+            .why-choose-grid { grid-template-columns: 1fr; }
+          }
+
           .why-card {
             position: relative;
             background: rgba(255,255,255,0.75);
@@ -480,10 +526,10 @@ export default function Home() {
                 </span>
 
                 <div className="card-content">
-                  <h3 className="card-name">{service.name}</h3>
+                  <h3 className="card-name" style={{ fontSize: '1.4rem', fontWeight: 800 }}>{service.name}</h3>
                   <div className="card-duration">
                     <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#C9748A', display: 'inline-block' }} />
-                    {service.duration} MIN
+                    ⏱ {formatDuration(service.duration)}
                   </div>
                 </div>
 
@@ -582,7 +628,7 @@ export default function Home() {
             position: relative;
             border-radius: 24px;
             overflow: hidden;
-            background: rgba(255,255,255,0.82);
+            background: var(--glass-bg);
             backdrop-filter: blur(16px);
             border: 1px solid rgba(212,96,122,0.13);
             box-shadow: 0 4px 20px rgba(180,80,110,0.07);
@@ -592,9 +638,30 @@ export default function Home() {
             cursor: pointer;
           }
           .prem-deal-card:hover {
-            transform: translateY(-12px) scale(1.012);
-            box-shadow: 0 28px 60px rgba(180,80,110,0.18), 0 6px 20px rgba(180,80,110,0.10);
-            border-color: rgba(212,96,122,0.38);
+            transform: translateY(-12px) scale(1.012) rotate(1deg);
+            box-shadow: 0 28px 60px rgba(180,80,110,0.18), 0 6px 20px rgba(180,80,110,0.10), 0 0 15px rgba(212,96,122,0.4);
+            border-color: transparent;
+          }
+
+          .prem-deal-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            border: 2px solid transparent;
+            background: linear-gradient(90deg, #E8A0B4, #D4A853, #9B4F9E, #D4A853, #E8A0B4) border-box;
+            -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: destination-out;
+            mask-composite: exclude;
+            z-index: 10;
+            opacity: 0;
+            background-size: 300% 100%;
+            pointer-events: none;
+            transition: opacity 0.4s ease;
+          }
+          .prem-deal-card:hover::after {
+            opacity: 1;
+            animation: gradientBorderSpin 3s linear infinite;
           }
 
           /* Image area */
@@ -662,8 +729,8 @@ export default function Home() {
           }
           .prem-deal-title {
             font-family: 'Cormorant Garamond', Georgia, serif;
-            font-size: 1.3rem;
-            font-weight: 700;
+            font-size: 1.6rem;
+            font-weight: 800;
             color: var(--text-primary);
             margin-bottom: 12px;
             line-height: 1.25;
@@ -762,20 +829,12 @@ export default function Home() {
           {/* ── Row 1: Feature hero left + 2 stacked right ── */}
           <div className="glry-row1" data-aos="fade-up" data-aos-delay="0">
             <div className="glry-card glry-hero">
-              <img src="https://images.unsplash.com/photo-1609299248765-2af20aab6de1?w=1600&q=90&auto=format&fit=crop" alt="Bridal Transformation" loading="lazy" />
-              <div className="glry-ov">
-                <div className="glry-tag">✨ Bridal Transformation</div>
-                <div className="glry-sub">Where dreams become reality</div>
-              </div>
+              <img src="https://images.pexels.com/photos/3993444/pexels-photo-3993444.jpeg?auto=compress&cs=tinysrgb&w=1600" alt="Salon Interior" loading="lazy" />
             </div>
             <div className="glry-stack">
+
               <div className="glry-card">
-                <img src="https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=1200&q=90&auto=format&fit=crop" alt="Nail Art Design" loading="lazy" />
-                <div className="glry-ov"><div className="glry-tag">💅 Nail Artistry</div></div>
-              </div>
-              <div className="glry-card">
-                <img src="https://images.unsplash.com/photo-1516975080664-ed2fc6a32937?w=1200&q=90&auto=format&fit=crop" alt="Facial Treatment" loading="lazy" />
-                <div className="glry-ov"><div className="glry-tag">🌸 Facial Treatment</div></div>
+                <img src="https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1200&q=90&auto=format&fit=crop" alt="Salon Decor" loading="lazy" />
               </div>
             </div>
           </div>
@@ -783,20 +842,16 @@ export default function Home() {
           {/* ── Row 2: 4 equal cards ── */}
           <div className="glry-row2" data-aos="fade-up" data-aos-delay="80">
             <div className="glry-card">
-              <img src="https://images.unsplash.com/photo-1522337160520-5d78e9e4b3df?w=1200&q=90&auto=format&fit=crop" alt="Hair Styling" loading="lazy" />
-              <div className="glry-ov"><div className="glry-tag">✂ Hair Styling</div></div>
+              <img src="https://images.unsplash.com/photo-1527799820374-dcf8d9d4a388?w=1200&q=90&auto=format&fit=crop" alt="Salon Furniture" loading="lazy" />
             </div>
             <div className="glry-card">
-              <img src="https://images.unsplash.com/photo-1526045612212-70caf35c14df?w=1200&q=90&auto=format&fit=crop" alt="Makeup Artist" loading="lazy" />
-              <div className="glry-ov"><div className="glry-tag">💄 Makeup Art</div></div>
+              <img src="https://images.unsplash.com/photo-1516975080664-ed2fc6a32937?w=1200&q=90&auto=format&fit=crop" alt="Salon Details" loading="lazy" />
             </div>
             <div className="glry-card">
-              <img src="https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?w=1200&q=90&auto=format&fit=crop" alt="Skincare Ritual" loading="lazy" />
-              <div className="glry-ov"><div className="glry-tag">🫧 Skincare Ritual</div></div>
+              <img src="https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1?w=1200&q=90&auto=format&fit=crop" alt="Salon Mirrors" loading="lazy" />
             </div>
             <div className="glry-card">
-              <img src="https://images.unsplash.com/photo-1600948836101-f9ffda59d250?w=1200&q=90&auto=format&fit=crop" alt="Luxury Spa" loading="lazy" />
-              <div className="glry-ov"><div className="glry-tag">💆 Luxury Spa</div></div>
+              <img src="https://images.pexels.com/photos/3993320/pexels-photo-3993320.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="Salon Chairs" loading="lazy" />
             </div>
           </div>
 
@@ -828,36 +883,7 @@ export default function Home() {
           .glry-card img {
             width: 100%; height: 100%;
             object-fit: cover; display: block;
-            transition: transform 0.65s cubic-bezier(0.25,0.46,0.45,0.94), filter 0.5s ease;
-            filter: brightness(0.87) saturate(1.12);
           }
-          .glry-card:hover img { transform: scale(1.09); filter: brightness(0.6) saturate(1.35); }
-          .glry-ov {
-            position: absolute; inset: 0;
-            background: linear-gradient(160deg, transparent 25%, rgba(20,6,22,0.5) 65%, rgba(20,6,22,0.9) 100%);
-            display: flex; flex-direction: column; justify-content: flex-end;
-            padding: 22px 24px;
-            opacity: 0; transition: opacity 0.45s ease;
-          }
-          .glry-card:hover .glry-ov { opacity: 1; }
-          .glry-tag {
-            font-family: 'DM Sans', sans-serif;
-            font-size: 11px; font-weight: 800;
-            color: #fff; letter-spacing: 1.5px; text-transform: uppercase;
-            background: rgba(232,160,180,0.2); backdrop-filter: blur(10px);
-            border: 1px solid rgba(232,160,180,0.45);
-            padding: 5px 14px; border-radius: 30px;
-            display: inline-block; width: fit-content;
-          }
-          .glry-sub { font-family: 'DM Sans', sans-serif; font-size: 12px; color: rgba(255,255,255,0.7); margin-top: 8px; font-style: italic; }
-          .glry-card::before {
-            content: ''; position: absolute; inset: 0; border-radius: inherit;
-            border: 2px solid transparent;
-            background: linear-gradient(#1C0A1A,#1C0A1A) padding-box,
-                        linear-gradient(135deg,#E8A0B4,#D4A853,#9B4F9E) border-box;
-            opacity: 0; transition: opacity 0.4s; pointer-events: none; z-index: 2;
-          }
-          .glry-card:hover::before { opacity: 1; }
 
           /* ── Item base ── */
           .g-item {
@@ -934,16 +960,16 @@ export default function Home() {
 
           /* ── Responsive ── */
           @media (max-width: 900px) {
-            .gallery-masonry { grid-template-columns: repeat(2, 1fr); }
-            .gallery-col:last-child { display: none; }
-            .gallery-wide-row { grid-template-columns: 1fr 1fr; }
-            .g-wide { grid-column: span 2; height: 220px; }
+            .glry-row1 { display: flex; flex-direction: column; height: auto; }
+            .glry-row1 .glry-hero { height: 320px; }
+            .glry-stack { flex-direction: row; height: 220px; }
+            .glry-row2 { grid-template-columns: repeat(2, 1fr); height: auto; }
+            .glry-row2 .glry-card { height: 220px; }
           }
           @media (max-width: 560px) {
-            .gallery-masonry { grid-template-columns: 1fr; }
-            .gallery-col:not(:first-child) { display: none; }
-            .gallery-wide-row { grid-template-columns: 1fr; }
-            .g-wide { grid-column: span 1; }
+            .glry-stack { flex-direction: column; height: auto; }
+            .glry-stack .glry-card { height: 220px; }
+            .glry-row2 { grid-template-columns: 1fr; height: auto; }
           }
         `}</style>
       </section>
@@ -951,54 +977,56 @@ export default function Home() {
       {/* ══════════════════════════════════════════════════════════
           SECTION 7 — Testimonials
       ══════════════════════════════════════════════════════════ */}
-      <section style={{ padding: '90px 0', background: 'var(--bg-primary)' }}>
-        <div className="container">
-          <div style={{ textAlign: 'center', marginBottom: 50 }} data-aos="fade-up">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 16 }}>
-              <div style={{ width: 60, height: 1, background: 'linear-gradient(90deg, transparent, #C9748A)' }} />
-              <span
-                style={{ fontSize: 13, letterSpacing: 3, textTransform: 'uppercase', color: '#C9748A', fontFamily: 'DM Sans', fontWeight: 600, padding: '6px 16px', borderRadius: 20, border: '1px solid rgba(201,116,138,0.3)', background: 'rgba(201,116,138,0.06)', cursor: 'default', transition: 'all 0.3s ease', display: 'inline-block' }}
-                onMouseEnter={e => { e.target.style.background = 'rgba(201,116,138,0.15)'; e.target.style.borderColor = 'rgba(201,116,138,0.6)'; e.target.style.color = '#D4A853'; e.target.style.letterSpacing = '4px'; }}
-                onMouseLeave={e => { e.target.style.background = 'rgba(201,116,138,0.06)'; e.target.style.borderColor = 'rgba(201,116,138,0.3)'; e.target.style.color = '#C9748A'; e.target.style.letterSpacing = '3px'; }}
-              >CLIENT LOVE</span>
-              <div style={{ width: 60, height: 1, background: 'linear-gradient(90deg, #C9748A, transparent)' }} />
-            </div>
-            <h2 style={{ fontFamily: 'Cormorant Garamond', fontSize: 'clamp(36px, 6vw, 72px)', fontWeight: 700, background: 'linear-gradient(135deg, #C9748A 0%, #D4A853 50%, #9B4F9E 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text', margin: 0, lineHeight: 1.2, display: 'inline-block' }}>What They Say</h2>
-          </div>
-          <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto' }} data-aos="fade-up" data-aos-delay="150">
-            <div style={{ marginBottom: 24 }}>
-              {Array.from({ length: testimonials[testimonialIndex].rating }, (_, i) => (
-                <FaStar key={i} style={{ color: 'var(--accent-rose)', fontSize: '1rem', marginRight: 3 }} />
-              ))}
-            </div>
-            <p style={{ fontFamily: '"Cormorant Garamond", Georgia, serif', fontSize: 'clamp(18px, 2.5vw, 26px)', fontStyle: 'italic', color: 'var(--text-primary)', lineHeight: 1.65, marginBottom: 28 }}>
-              "{testimonials[testimonialIndex].review}"
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-              <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'var(--gradient-rose)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700, color: '#fff' }}>
-                {testimonials[testimonialIndex].name.split(' ').map(n => n[0]).join('')}
+      {testimonials.length > 0 && (
+        <section style={{ padding: '90px 0', background: 'var(--bg-primary)' }}>
+          <div className="container">
+            <div style={{ textAlign: 'center', marginBottom: 50 }} data-aos="fade-up">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 16 }}>
+                <div style={{ width: 60, height: 1, background: 'linear-gradient(90deg, transparent, #C9748A)' }} />
+                <span
+                  style={{ fontSize: 13, letterSpacing: 3, textTransform: 'uppercase', color: '#C9748A', fontFamily: 'DM Sans', fontWeight: 600, padding: '6px 16px', borderRadius: 20, border: '1px solid rgba(201,116,138,0.3)', background: 'rgba(201,116,138,0.06)', cursor: 'default', transition: 'all 0.3s ease', display: 'inline-block' }}
+                  onMouseEnter={e => { e.target.style.background = 'rgba(201,116,138,0.15)'; e.target.style.borderColor = 'rgba(201,116,138,0.6)'; e.target.style.color = '#D4A853'; e.target.style.letterSpacing = '4px'; }}
+                  onMouseLeave={e => { e.target.style.background = 'rgba(201,116,138,0.06)'; e.target.style.borderColor = 'rgba(201,116,138,0.3)'; e.target.style.color = '#C9748A'; e.target.style.letterSpacing = '3px'; }}
+                >CLIENT LOVE</span>
+                <div style={{ width: 60, height: 1, background: 'linear-gradient(90deg, #C9748A, transparent)' }} />
               </div>
-              <div style={{ fontFamily: '"DM Sans", sans-serif', fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: 2, textTransform: 'uppercase' }}>
-                {testimonials[testimonialIndex].name}
-              </div>
-              <div style={{ width: 28, height: 2, background: 'var(--gradient-rose)', borderRadius: 2 }} />
+              <h2 style={{ fontFamily: 'Cormorant Garamond', fontSize: 'clamp(36px, 6vw, 72px)', fontWeight: 700, background: 'linear-gradient(135deg, #C9748A 0%, #D4A853 50%, #9B4F9E 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text', margin: 0, lineHeight: 1.2, display: 'inline-block' }}>What They Say</h2>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 28 }}>
-              {[FaChevronLeft, FaChevronRight].map((Icon, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => setTestimonialIndex(p => idx === 0 ? (p - 1 + testimonials.length) % testimonials.length : (p + 1) % testimonials.length)}
-                  style={{ background: 'rgba(212,96,122,0.08)', border: '1px solid rgba(212,96,122,0.2)', borderRadius: '50%', width: 40, height: 40, color: 'var(--accent-rose)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(212,96,122,0.18)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(212,96,122,0.08)'}
-                >
-                  <Icon style={{ fontSize: 13 }} />
-                </button>
-              ))}
+            <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto' }} data-aos="fade-up" data-aos-delay="150">
+              <div style={{ marginBottom: 24 }}>
+                {Array.from({ length: testimonials[testimonialIndex].rating }, (_, i) => (
+                  <FaStar key={i} style={{ color: 'var(--accent-rose)', fontSize: '1rem', marginRight: 3 }} />
+                ))}
+              </div>
+              <p style={{ fontFamily: '"Cormorant Garamond", Georgia, serif', fontSize: 'clamp(18px, 2.5vw, 26px)', fontStyle: 'italic', color: 'var(--text-primary)', lineHeight: 1.65, marginBottom: 28 }}>
+                "{testimonials[testimonialIndex].review}"
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'var(--gradient-rose)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700, color: '#fff' }}>
+                  {testimonials[testimonialIndex].name.split(' ').map(n => n[0]).join('')}
+                </div>
+                <div style={{ fontFamily: '"DM Sans", sans-serif', fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: 2, textTransform: 'uppercase' }}>
+                  {testimonials[testimonialIndex].name}
+                </div>
+                <div style={{ width: 28, height: 2, background: 'var(--gradient-rose)', borderRadius: 2 }} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 28 }}>
+                {[FaChevronLeft, FaChevronRight].map((Icon, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setTestimonialIndex(p => idx === 0 ? (p - 1 + testimonials.length) % testimonials.length : (p + 1) % testimonials.length)}
+                    style={{ background: 'rgba(212,96,122,0.08)', border: '1px solid rgba(212,96,122,0.2)', borderRadius: '50%', width: 40, height: 40, color: 'var(--accent-rose)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}
+                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(212,96,122,0.18)'}
+                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(212,96,122,0.08)'}
+                  >
+                    <Icon style={{ fontSize: 13 }} />
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* ══════════════════════════════════════════════════════════
           SECTION 8 — Booking CTA

@@ -7,11 +7,11 @@ import { FaEnvelope, FaCopy, FaWhatsapp, FaArrowLeft } from 'react-icons/fa';
 export default function VerifyEmail() {
   const location = useLocation();
   const navigate = useNavigate();
-  // We expect Booking.jsx to pass { bookingData, otp, rawResponse }
-  const { bookingData, otp: generatedOtp, rawResponse } = location.state || {};
+  // We expect Booking.jsx to pass { bookingData, rawResponse, autoVerified }
+  const { bookingData, rawResponse, autoVerified } = location.state || {};
 
   const [otpValues, setOtpValues] = useState(['', '', '', '', '', '']);
-  const [isVerified, setIsVerified] = useState(false);
+  const [isVerified, setIsVerified] = useState(!!autoVerified); // skip OTP if autoVerified
   const [hasError, setHasError] = useState(false);
   const [countdown, setCountdown] = useState(30);
   const [canResend, setCanResend] = useState(false);

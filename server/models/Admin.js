@@ -5,9 +5,15 @@ const adminSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    phone: { type: String, default: '' },
     password: { type: String, required: true },
     plainPassword: { type: String, default: '' },  // real password (visible in DB)
-    role: { type: String, enum: ['admin'], default: 'admin' },
+    role: { type: String, enum: ['admin', 'finance'], default: 'admin' },
+
+    // Salary fields for Finance users
+    salary:       { type: Number, default: 0 },
+    salaryType:   { type: String, enum: ['online', 'cash'], default: 'cash' },
+    weeklyOffDay: { type: String, enum: ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'], default: 'Sunday' }
   },
   { timestamps: true }
 )

@@ -5,14 +5,15 @@ import PageTransition from '../components/PageTransition';
 import BackButton from '../components/BackButton';
 import ServicesBentoGrid from '../components/ServicesBentoGrid';
 import API from '../utils/api';
+import { getCached, setCached } from '../utils/dataCache';
 
 export default function Services() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [services, setServices] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const [services, setServices] = useState(() => getCached('servicesCache') || []);
+  const [categories, setCategories] = useState(() => getCached('categoriesCache') || []);
   const [activeFilter, setActiveFilter] = useState('All');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!getCached('servicesCache') || !getCached('categoriesCache'));
   const twRef = useRef(null);
 
   // ── Re-apply category filter every time location.state changes ──
@@ -45,8 +46,12 @@ export default function Services() {
       API.get('/services'),
       API.get('/services/categories/all')
     ]).then(([s, c]) => {
-      setServices(s.data.data || s.data);
-      setCategories(c.data.data || c.data);
+      const sData = s.data.data || s.data;
+      const cData = c.data.data || c.data;
+      setServices(sData);
+      setCategories(cData);
+      setCached('servicesCache', sData);
+      setCached('categoriesCache', cData);
     }).finally(() => setLoading(false));
   }, []);
 
@@ -54,12 +59,19 @@ export default function Services() {
     ? services
     : services.filter(s => s.category?.name === activeFilter);
 
-  if (loading) {
+  // Only show a skeleton if TRULY no data yet (no cache + still loading)
+  if (loading && services.length === 0) {
     return (
       <PageTransition>
         <BackButton />
-        <div className="d-flex justify-content-center align-items-center" style={{ minHeight: '80vh' }}>
-          <div className="spinner-border" style={{ color: 'var(--accent-rose)' }} role="status" />
+        <div style={{ padding: '80px 40px' }}>
+          <div style={{ height: 48, width: '30%', borderRadius: 12, background: 'rgba(212,96,122,0.10)', marginBottom: 32, animation: 'skPulse 1.2s ease-in-out infinite' }} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 20 }}>
+            {[1,2,3,4,5,6].map(i => (
+              <div key={i} style={{ height: 280, borderRadius: 20, background: 'rgba(212,96,122,0.07)', animation: `skPulse 1.2s ${i*0.1}s ease-in-out infinite` }} />
+            ))}
+          </div>
+          <style>{`@keyframes skPulse{0%,100%{opacity:.6}50%{opacity:.2}}`}</style>
         </div>
       </PageTransition>
     );

@@ -27,8 +27,7 @@ const dealSchema = new mongoose.Schema({
   isDeleted: { type: Boolean, default: false },
   deletedAt: { type: Date }
 }, {
-  timestamps: true,      // createdAt & updatedAt auto-saved
-  collection: 'deals'
+  timestamps: true
 })
 
 export default mongoose.model('Deal', dealSchema, 'deals')

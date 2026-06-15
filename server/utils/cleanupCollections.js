@@ -2,13 +2,16 @@ import mongoose from 'mongoose'
 
 const ORIGINAL_COLLECTIONS = [
   'admin_logs', 'admin_permissions', 'admins',
-  'booking_status_logs', 'bookings', 'customer_feedback',
-  'customers', 'deals', 'email_templates', 'expense_records',
+  'booking_status_logs', 'bookings',
+  'customers', 'deals', 'expense_records',
   'inventory_categories', 'inventory_logs', 'inventory_products',
-  'notifications', 'payments', 'promo_codes', 'revenue_summary',
+  'notifications', 'payments', 'payment_settings',
+  'product_orders', 'receipts', 'reviews',
+  'revenue_summary', 'salary_cycles',
   'service_assignments', 'service_categories', 'services',
   'staff', 'staff_attendance', 'staff_leaves',
-  'staff_schedules', 'staff_skills'
+  'staff_schedules', 'staff_skills',
+  'Payment',
 ]
 
 export const cleanupCollections = async () => {

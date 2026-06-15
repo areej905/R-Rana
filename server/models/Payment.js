@@ -7,7 +7,8 @@ const paymentSchema = new mongoose.Schema(
     method: { type: String, enum: ['cash', 'card', 'online', 'easypaisa', 'jazzcash'], required: true },
     status: { type: String, enum: ['pending', 'completed', 'failed', 'refunded'], default: 'pending' },
     transactionId: { type: String, trim: true },
-    screenshotUrl: { type: String },
+    screenshotUrl:  { type: String },
+    proofPublicId:  { type: String },    // Cloudinary public_id
     paidAt: { type: Date },
   },
   { timestamps: true }

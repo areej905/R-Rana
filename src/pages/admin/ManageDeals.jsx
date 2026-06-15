@@ -1,46 +1,76 @@
-import { useState, useEffect } from 'react';
-import { FaPlus, FaEdit, FaTrash } from 'react-icons/fa';
+import { useState, useEffect, useRef } from 'react';
+import { FaPlus, FaEdit, FaTrash, FaUpload } from 'react-icons/fa';
 import { Modal } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import API from '../../utils/api';
-
-
+import { getCached, setCached } from '../../utils/dataCache';
 
 export default function ManageDeals() {
-  const [deals, setDeals] = useState([]);
-  const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [deals, setDeals] = useState(() => getCached('deals') || []);
+  const [services, setServices] = useState(() => getCached('services') || []);
+  const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ title: '', description: '', serviceCategory: '', services: [], discountType: 'percentage', discountValue: '', originalPrice: '', dealPrice: '', startDate: '', endDate: '', imageUrl: '', status: 'active' });
+  const [errors, setErrors] = useState({});
+  const [uploading, setUploading] = useState(false);
+  const imgInputRef = useRef(null);
+
+  const [form, setForm] = useState({
+    title: '', description: '', serviceCategory: '', services: [],
+    discountType: 'percentage', discountValue: '', originalPrice: '',
+    dealPrice: '', startDate: '', endDate: '', imageUrl: '', status: 'active'
+  });
 
   useEffect(() => {
     fetchDeals();
     API.get('/services')
-      .then(res => setServices(res.data.data || res.data));
+      .then(res => {
+        setServices(res.data.data || res.data);
+        setCached('services', res.data.data || res.data);
+      });
   }, []);
 
   const fetchDeals = async () => {
     try {
       const res = await API.get('/deals');
-      setDeals(res.data.data || res.data);
+      const data = res.data.data || res.data;
+      setDeals(data);
+      setCached('deals', data);
     } catch (err) {
       toast.error('Failed to load deals');
-    } finally {
-      setLoading(false);
     }
   };
 
-  const fetchServices = async () => {
+  // ── Image Upload ─────────────────────────────────────────────────────────
+  const handleImageUpload = async (file) => {
+    if (!file) return;
+    setUploading(true);
     try {
-      const res = await API.get('/services');
-      setServices(res.data.data || res.data);
-    } catch (err) { console.error(err); }
+      const data = new FormData();
+      data.append('image', file);
+      const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/upload/image`, {
+        method: 'POST', body: data,
+      });
+      const json = await res.json();
+      if (!json.success && !json.url) throw new Error(json.message || 'Upload failed');
+      const url = json.url || json.imageUrl || json.data?.url;
+      setForm(p => ({ ...p, imageUrl: url }));
+      toast.success('Image uploaded!');
+    } catch (err) {
+      toast.error(err.message || 'Image upload failed');
+    } finally {
+      setUploading(false);
+    }
   };
 
   const openAdd = () => {
     setEditingId(null);
-    setForm({ title: '', description: '', serviceCategory: '', services: [], discountType: 'percentage', discountValue: '', originalPrice: '', dealPrice: '', startDate: '', endDate: '', imageUrl: '', status: 'active' });
+    setForm({
+      title: '', description: '', serviceCategory: '', services: [],
+      discountType: 'percentage', discountValue: '', originalPrice: '',
+      dealPrice: '', startDate: '', endDate: '', imageUrl: '', status: 'active'
+    });
+    setErrors({});
     setShowModal(true);
   };
 
@@ -60,11 +90,30 @@ export default function ManageDeals() {
       imageUrl: d.imageUrl || d.image || '',
       status: d.status || 'active'
     });
+    setErrors({});
     setShowModal(true);
   };
 
+  // ── Validation ────────────────────────────────────────────────────────────
+  const validate = () => {
+    const newErrors = {};
+    if (!form.title.trim()) newErrors.title = 'Deal title is required';
+    if (!form.discountType) newErrors.discountType = 'Select discount type';
+    if (!form.serviceCategory.trim()) newErrors.serviceCategory = 'Service category is required';
+    if (form.discountValue === '' || isNaN(Number(form.discountValue))) newErrors.discountValue = 'Discount value required';
+    if (form.originalPrice === '' || isNaN(Number(form.originalPrice)) || Number(form.originalPrice) <= 0) newErrors.originalPrice = 'Original price required';
+    if (form.dealPrice === '' || isNaN(Number(form.dealPrice)) || Number(form.dealPrice) <= 0) newErrors.dealPrice = 'Deal price required';
+    if (!form.startDate) newErrors.startDate = 'Start date required';
+    if (!form.endDate) newErrors.endDate = 'End date required';
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
   const handleSave = async () => {
-    if (!form.title) return toast.warn('Deal title is required');
+    if (!validate()) {
+      toast.warn('Please fill all required fields');
+      return;
+    }
     const payload = {
       title: form.title,
       description: form.description || '',
@@ -106,11 +155,13 @@ export default function ManageDeals() {
     }
   };
 
-  if (loading) return (
-    <div className="d-flex justify-content-center align-items-center" style={{ minHeight: 400 }}>
-      <div className="spinner-border" style={{ color: 'var(--accent-rose)' }} role="status" />
-    </div>
-  );
+  const inputClass = (field) => `form-control form-control-dark${errors[field] ? ' field-error' : ''}`;
+  const selectClass = (field) => `form-select form-select-dark${errors[field] ? ' field-error' : ''}`;
+
+  const setField = (field, value) => {
+    setForm(p => ({ ...p, [field]: value }));
+    setErrors(e => ({ ...e, [field]: '' }));
+  };
 
   return (
     <div>
@@ -164,76 +215,132 @@ export default function ManageDeals() {
           <Modal.Title>{editingId ? 'Edit Deal' : 'Add Deal'}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          {editingId && form.imageUrl && (
-            <div className="mb-3">
-              <img src={form.imageUrl} alt="Current" style={{ width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 8, border: '1px solid rgba(201,116,138,0.15)' }} />
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: 4 }}>Current image</div>
-            </div>
-          )}
           <div className="row g-3">
+            {/* Deal Title */}
             <div className="col-md-8">
-              <label className="form-label-gold">Deal Title</label>
-              <input className="form-control form-control-dark" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
+              <label className="form-label-gold">Deal Title *</label>
+              <input className={inputClass('title')} value={form.title} onChange={e => setField('title', e.target.value)} placeholder="e.g. Summer Glow Package" />
+              {errors.title && <span className="field-error-label">⚠ {errors.title}</span>}
             </div>
+
+            {/* Discount Type */}
             <div className="col-md-4">
-              <label className="form-label-gold">Discount Type</label>
-              <select className="form-select form-select-dark" value={form.discountType} onChange={e => setForm({ ...form, discountType: e.target.value })}>
+              <label className="form-label-gold">Discount Type *</label>
+              <select className={selectClass('discountType')} value={form.discountType} onChange={e => setField('discountType', e.target.value)}>
                 <option value="percentage">Percentage</option>
                 <option value="fixed">Fixed Amount</option>
               </select>
+              {errors.discountType && <span className="field-error-label">⚠ {errors.discountType}</span>}
             </div>
+
+            {/* Service Category */}
             <div className="col-12">
-              <label className="form-label-gold">Service Category (کس category پر deal ہے)</label>
+              <label className="form-label-gold">Service Category *</label>
               <input
-                className="form-control form-control-dark"
+                className={inputClass('serviceCategory')}
                 placeholder="e.g. Haircut, Facial, Bridal, Massage..."
                 value={form.serviceCategory}
-                onChange={e => setForm({ ...form, serviceCategory: e.target.value })}
+                onChange={e => setField('serviceCategory', e.target.value)}
               />
+              {errors.serviceCategory && <span className="field-error-label">⚠ {errors.serviceCategory}</span>}
             </div>
-            {!editingId && (
-              <div className="col-12">
-                <label className="form-label-gold">Deal Image URL (Optional)</label>
-                <input className="form-control form-control-dark" value={form.imageUrl} onChange={e => setForm({ ...form, imageUrl: e.target.value })} placeholder="https://... (leave empty to show placeholder)" />
-              </div>
-            )}
+
+            {/* Deal Image Upload */}
+            <div className="col-12">
+              <label className="form-label-gold">Deal Image</label>
+              <input
+                ref={imgInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={e => handleImageUpload(e.target.files[0])}
+              />
+              {!form.imageUrl ? (
+                <button
+                  type="button"
+                  onClick={() => imgInputRef.current?.click()}
+                  disabled={uploading}
+                  style={{
+                    width: '100%', padding: '14px',
+                    background: uploading ? 'rgba(212,96,122,0.06)' : 'rgba(212,96,122,0.08)',
+                    border: '2px dashed rgba(212,96,122,0.35)',
+                    borderRadius: 12, color: 'var(--accent-rose)',
+                    cursor: uploading ? 'not-allowed' : 'pointer',
+                    fontWeight: 600, fontSize: '0.88rem',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10
+                  }}
+                >
+                  {uploading
+                    ? <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+                    : <><FaUpload /> Click to upload deal image</>}
+                </button>
+              ) : (
+                <div style={{ position: 'relative', marginTop: 4 }}>
+                  <img
+                    src={form.imageUrl}
+                    alt="Deal"
+                    style={{ width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 10, border: '1px solid rgba(102,187,106,0.35)' }}
+                  />
+                  <div style={{ position: 'absolute', top: 8, left: 8, background: 'rgba(102,187,106,0.9)', color: '#fff', borderRadius: 8, padding: '3px 10px', fontSize: '0.75rem', fontWeight: 700 }}>
+                    ✓ Uploaded
+                  </div>
+                  <button type="button" onClick={() => { setForm(p => ({ ...p, imageUrl: '' })); if (imgInputRef.current) imgInputRef.current.value = ''; }}
+                    style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(239,83,80,0.85)', border: 'none', color: '#fff', borderRadius: 8, padding: '4px 8px', cursor: 'pointer', fontSize: '0.75rem' }}>
+                    ✕ Change
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Included Services */}
             <div className="col-12">
               <label className="form-label-gold">Included Services (Hold Ctrl to select multiple)</label>
               <select
                 multiple
                 className="form-control form-control-dark"
                 value={form.services}
-                onChange={e => setForm({...form,
-                  services: Array.from(e.target.selectedOptions, opt => opt.value)
-                })}
-                style={{ minHeight: 120, background: 'rgba(255,255,255,0.05)' }}
+                onChange={e => setForm({ ...form, services: Array.from(e.target.selectedOptions, opt => opt.value) })}
+                style={{ minHeight: 120 }}
               >
                 {services.map(s => (
-                  <option key={s._id} value={s._id} style={{ background: '#1C0A1A', padding: 8 }}>
-                    {s.name} — Rs.{s.price}
-                  </option>
+                  <option key={s._id} value={s._id}>{s.name} — Rs.{s.price}</option>
                 ))}
               </select>
             </div>
+
+            {/* Discount Value */}
             <div className="col-md-4">
-              <label className="form-label-gold">Discount Value</label>
-              <input type="number" className="form-control form-control-dark" value={form.discountValue} onChange={e => setForm({ ...form, discountValue: e.target.value })} />
+              <label className="form-label-gold">Discount Value *</label>
+              <input type="number" className={inputClass('discountValue')} value={form.discountValue} onChange={e => setField('discountValue', e.target.value)} placeholder="e.g. 20" />
+              {errors.discountValue && <span className="field-error-label">⚠ {errors.discountValue}</span>}
             </div>
+
+            {/* Original Price */}
             <div className="col-md-4">
-              <label className="form-label-gold">Original Price</label>
-              <input type="number" className="form-control form-control-dark" value={form.originalPrice} onChange={e => setForm({ ...form, originalPrice: e.target.value })} />
+              <label className="form-label-gold">Original Price *</label>
+              <input type="number" className={inputClass('originalPrice')} value={form.originalPrice} onChange={e => setField('originalPrice', e.target.value)} placeholder="e.g. 5000" />
+              {errors.originalPrice && <span className="field-error-label">⚠ {errors.originalPrice}</span>}
             </div>
+
+            {/* Deal Price */}
             <div className="col-md-4">
-              <label className="form-label-gold">Deal Price</label>
-              <input type="number" className="form-control form-control-dark" value={form.dealPrice} onChange={e => setForm({ ...form, dealPrice: e.target.value })} />
+              <label className="form-label-gold">Deal Price *</label>
+              <input type="number" className={inputClass('dealPrice')} value={form.dealPrice} onChange={e => setField('dealPrice', e.target.value)} placeholder="e.g. 3500" />
+              {errors.dealPrice && <span className="field-error-label">⚠ {errors.dealPrice}</span>}
             </div>
+
+            {/* Start Date */}
             <div className="col-md-6">
-              <label className="form-label-gold">Start Date</label>
-              <input type="date" className="form-control form-control-dark" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} />
+              <label className="form-label-gold">Start Date *</label>
+              <input type="date" className={inputClass('startDate')} value={form.startDate} onChange={e => setField('startDate', e.target.value)} />
+              {errors.startDate && <span className="field-error-label">⚠ {errors.startDate}</span>}
             </div>
+
+            {/* End Date */}
             <div className="col-md-6">
-              <label className="form-label-gold">End Date</label>
-              <input type="date" className="form-control form-control-dark" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} />
+              <label className="form-label-gold">End Date *</label>
+              <input type="date" className={inputClass('endDate')} value={form.endDate} onChange={e => setField('endDate', e.target.value)} />
+              {errors.endDate && <span className="field-error-label">⚠ {errors.endDate}</span>}
             </div>
           </div>
         </Modal.Body>
@@ -242,6 +349,7 @@ export default function ManageDeals() {
           <button className="btn-gold" onClick={handleSave}>{editingId ? 'Update' : 'Add'} Deal</button>
         </Modal.Footer>
       </Modal>
+      <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
     </div>
   );
 }

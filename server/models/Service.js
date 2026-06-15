@@ -36,6 +36,6 @@ const serviceSchema = new mongoose.Schema({
   subCategories: [subCategorySchema],
   isDeleted: { type: Boolean, default: false },
   deletedAt: { type: Date }
-}, { timestamps: true, collection: 'services' })
+}, { timestamps: true })
 
 export default mongoose.model('Service', serviceSchema, 'services')

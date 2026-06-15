@@ -8,7 +8,134 @@ import ServiceAssignment from '../models/ServiceAssignment.js'
 import Booking from '../models/Booking.js'
 import Notification from '../models/Notification.js'
 import Admin from '../models/Admin.js'
+import bcrypt from 'bcryptjs'
 import { sendLeaveDecisionToStaff, sendStaffLeaveAlertToCustomer } from '../utils/emailService.js'
+
+const ALL_TIME_SLOTS = [
+  '10:00 AM','10:30 AM','11:00 AM','11:30 AM','12:00 PM','12:30 PM',
+  '1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM','3:30 PM',
+  '4:00 PM','4:30 PM','5:00 PM','5:30 PM','6:00 PM','6:30 PM',
+  '7:00 PM','7:30 PM','8:00 PM'
+]
+
+// Helper to convert "10:00 AM" or "13:00" to minutes from midnight
+function timeToMins(tStr) {
+  if (!tStr) return -1;
+  const match = tStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+  if (!match) return -1;
+  let h = parseInt(match[1], 10);
+  let m = parseInt(match[2], 10);
+  let ampm = match[3];
+  if (ampm) {
+    if (ampm.toUpperCase() === 'PM' && h < 12) h += 12;
+    if (ampm.toUpperCase() === 'AM' && h === 12) h = 0;
+  }
+  return h * 60 + m;
+}
+
+// GET /api/staff/slots?staffId=xxx&date=2026-04-05
+export const getStaffSlots = asyncHandler(async (req, res) => {
+  const { staffId, date } = req.query
+  if (!staffId || !date) { res.status(400); throw new Error('staffId and date are required') }
+
+  const bookingDate = new Date(date)
+  const dayNames    = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+  const dayOfWeek   = dayNames[bookingDate.getDay()]
+
+  // Check staff exists
+  const staffMember = await Staff.findById(staffId).select('name weeklyOffDay breakTime workingHours')
+  if (!staffMember) { res.status(404); throw new Error('Staff not found') }
+
+  // 1. Weekly off day
+  if (staffMember.weeklyOffDay === dayOfWeek) {
+    return res.json({ success: true, status: 'off', reason: `${staffMember.name} is off every ${dayOfWeek}`, freeSlots: [] })
+  }
+
+  // 2. Approved leave
+  const leave = await StaffLeave.findOne({
+    staff:    staffId,
+    status:   'approved',
+    fromDate: { $lte: bookingDate },
+    toDate:   { $gte: bookingDate },
+  })
+  if (leave) {
+    return res.json({
+      success: true, status: 'leave',
+      reason: `${staffMember.name} is on approved leave`,
+      leaveFrom: leave.fromDate, leaveTo: leave.toDate,
+      freeSlots: []
+    })
+  }
+
+  // 3. Schedule OFF on this day
+  const scheduleOff = await StaffSchedule.findOne({ staff: staffId, dayOfWeek, isOff: true })
+  if (scheduleOff) {
+    return res.json({ success: true, status: 'off', reason: `${staffMember.name} is scheduled off on ${dayOfWeek}`, freeSlots: [] })
+  }
+
+  // 4. Get booked slots for this date
+  const dayStart = new Date(date); dayStart.setHours(0, 0, 0, 0)
+  const dayEnd   = new Date(date); dayEnd.setHours(23, 59, 59, 999)
+
+  const bookedOnDate = await Booking.find({
+    preferredStaffName: staffMember.name,
+    bookingDate: { $gte: dayStart, $lte: dayEnd },
+    status: { $nin: ['cancelled', 'no-show'] },
+  }).select('timeSlot')
+
+  // Real bookings busy set (actual customer bookings only)
+  const realBusySlots = new Set(bookedOnDate.map(b => b.timeSlot))
+  const breakSlotsSet = new Set();
+
+  // 4.3 Filter by working hours (Shift)
+  let allowedBaseSlots = [...ALL_TIME_SLOTS];
+  if (staffMember.workingHours) {
+    const parts = staffMember.workingHours.split('-');
+    if (parts.length === 2) {
+      const wStart = timeToMins(parts[0].trim());
+      const wEnd = timeToMins(parts[1].trim());
+      if (wStart >= 0 && wEnd >= 0) {
+        allowedBaseSlots = allowedBaseSlots.filter(s => {
+          const sm = timeToMins(s);
+          return sm >= wStart && sm < wEnd;
+        });
+      }
+    }
+  }
+
+  // 4.5 Separate break slots from working slots (break slots are NOT bookable)
+  if (staffMember.breakTime) {
+    const parts = staffMember.breakTime.split('-');
+    if (parts.length === 2) {
+      const bStart = timeToMins(parts[0].trim());
+      const bEnd = timeToMins(parts[1].trim());
+      if (bStart >= 0 && bEnd >= 0) {
+        allowedBaseSlots = allowedBaseSlots.filter(slot => {
+          const sm = timeToMins(slot);
+          if (sm >= bStart && sm < bEnd) {
+            breakSlotsSet.add(slot);
+            return false; // remove from bookable slots
+          }
+          return true;
+        });
+      }
+    }
+  }
+
+  // freeSlots = bookable slots that are NOT already booked by a customer
+  const freeSlots = allowedBaseSlots.filter(s => !realBusySlots.has(s))
+
+  res.json({
+    success: true,
+    status: 'available',
+    staffName: staffMember.name,
+    busySlots: [...realBusySlots],   // only real customer bookings
+    breakSlots: [...breakSlotsSet],  // only break time slots
+    workingHoursSlots: allowedBaseSlots, // bookable slots (working hours - break)
+    freeSlots,
+    totalSlots: allowedBaseSlots.length,
+  })
+})
 
 // ─── Staff CRUD ───────────────────────────────────────────────────────────────
 
@@ -66,6 +193,22 @@ export const getAvailableStaff = asyncHandler(async (req, res) => {
 
   const unavailableIds = new Set([...offStaffIds, ...onLeaveIds, ...busyStaffIds])
 
+  // 5.5 Check if requested time overlaps with break time
+  const reqMins = timeToMins(time);
+  allStaff.forEach(s => {
+    if (s.breakTime && reqMins >= 0) {
+      const parts = s.breakTime.split('-');
+      if (parts.length === 2) {
+        const bStart = timeToMins(parts[0].trim());
+        const bEnd = timeToMins(parts[1].trim());
+        if (reqMins >= bStart && reqMins < bEnd) {
+          unavailableIds.add(s._id.toString());
+        }
+      }
+    }
+  });
+
+
   // 6. Split into available vs on-leave (customer-visible)
   const availableStaff = []
   const onLeaveStaff   = []
@@ -90,7 +233,9 @@ export const getAvailableStaff = asyncHandler(async (req, res) => {
 })
 
 export const getStaffById = asyncHandler(async (req, res) => {
-  const staff = await Staff.findById(req.params.id).select('-password').populate('assignedServices', 'name')
+  // /me route: use the logged-in user's own ID
+  const id = req.params.id === 'me' ? req.user._id : req.params.id
+  const staff = await Staff.findById(id).select('-password').populate('assignedServices', 'name price')
   if (!staff) { res.status(404); throw new Error('Staff not found') }
   res.json({ success: true, data: staff })
 })
@@ -110,7 +255,8 @@ export const updateStaff = asyncHandler(async (req, res) => {
   if (!staff) { res.status(404); throw new Error('Staff not found') }
 
   const { name, email, phone, skills, assignedServices, workingHours,
-          breakTime, commissionPercent, role, password } = req.body
+          breakTime, commissionPercent, role, password,
+          salary, salaryType, weeklyOffDay } = req.body
 
   if (name !== undefined) staff.name = name
   if (email !== undefined) staff.email = email
@@ -121,6 +267,9 @@ export const updateStaff = asyncHandler(async (req, res) => {
   if (breakTime !== undefined) staff.breakTime = breakTime
   if (commissionPercent !== undefined) staff.commissionPercent = commissionPercent
   if (role !== undefined) staff.role = role
+  if (salary !== undefined) staff.salary = salary
+  if (salaryType !== undefined) staff.salaryType = salaryType
+  if (weeklyOffDay !== undefined) staff.weeklyOffDay = weeklyOffDay
   // Only update password if explicitly provided (pre-save hook will hash it)
   if (password && password.trim() !== '') staff.password = password
 
@@ -134,6 +283,35 @@ export const deleteStaff = asyncHandler(async (req, res) => {
   const staff = await Staff.findByIdAndDelete(req.params.id)
   if (!staff) { res.status(404); throw new Error('Staff not found') }
   res.json({ success: true, message: 'Staff deleted' })
+})
+
+// ─── Admin: Reset Staff Password ──────────────────────────────────────────────
+// PUT /api/staff/:id/reset-password
+export const resetStaffPassword = asyncHandler(async (req, res) => {
+  const { newPassword } = req.body
+  if (!newPassword || newPassword.trim().length < 6) {
+    res.status(400); throw new Error('Password must be at least 6 characters')
+  }
+  const staff = await Staff.findById(req.params.id)
+  if (!staff) { res.status(404); throw new Error('Staff not found') }
+
+  const salt = await bcrypt.genSalt(10)
+  staff.password = await bcrypt.hash(newPassword, salt)
+  
+  // Use updateOne to bypass full validation of other fields if old data is missing fields
+  await Staff.updateOne({ _id: staff._id }, { $set: { password: staff.password } })
+
+  // In-app notification to staff
+  try {
+    await Notification.create({
+      recipient: staff._id,
+      recipientModel: 'Staff',
+      message: `🔑 Your account password has been reset by the admin. Please use your new password to login.`,
+      type: 'system',
+    })
+  } catch (e) { console.error('Reset password notification error:', e.message) }
+
+  res.json({ success: true, message: `Password reset successfully for ${staff.name}` })
 })
 
 // ─── Leave ────────────────────────────────────────────────────────────────────

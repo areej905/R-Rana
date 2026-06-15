@@ -10,3 +10,9 @@ export function StaffRoute({ children }) {
   const isLoggedIn = localStorage.getItem('staffLoggedIn') === 'true';
   return isLoggedIn ? children : <Navigate to="/staff/login" replace />;
 }
+
+export function FinanceRoute({ children }) {
+  const token = localStorage.getItem('financeToken');
+  if (!token) return <Navigate to="/finance/login" replace />;
+  return children;
+}

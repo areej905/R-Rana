@@ -1,16 +1,26 @@
 import axios from 'axios'
 
 const API = axios.create({
-  baseURL: 'http://localhost:5000/api'
+  baseURL: `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`,
+  timeout: 15000,
 })
 
 API.interceptors.request.use((config) => {
-  const token = localStorage.getItem('adminToken') ||
-                localStorage.getItem('staffToken')
-  if (token) {
-    config.headers['Authorization'] = `Bearer ${token}`
+  const path = window.location.pathname;
+  let token;
+
+  if (path.startsWith('/admin')) {
+    token = localStorage.getItem('adminToken');
+  } else if (path.startsWith('/staff')) {
+    token = localStorage.getItem('staffToken') || localStorage.getItem('adminToken');
+  } else if (path.startsWith('/finance')) {
+    token = localStorage.getItem('financeToken') || localStorage.getItem('adminToken');
+  } else {
+    token = localStorage.getItem('customerToken') || localStorage.getItem('adminToken') || localStorage.getItem('staffToken');
   }
-  return config
+
+  if (token) config.headers['Authorization'] = `Bearer ${token}`;
+  return config;
 }, (error) => Promise.reject(error))
 
 API.interceptors.response.use(
@@ -24,8 +34,11 @@ API.interceptors.response.use(
       } else if (path.startsWith('/staff')) {
         localStorage.clear()
         window.location.href = '/staff/login'
+      } else if (path.startsWith('/finance')) {
+        localStorage.clear()
+        window.location.href = '/finance/login'
       }
-      // Public pages (/, /services, /deals, /booking) — do NOT redirect
+      // Public pages — do NOT redirect
     }
     return Promise.reject(error)
   }

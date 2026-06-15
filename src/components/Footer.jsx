@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { FaMapMarkerAlt, FaPhone, FaEnvelope, FaClock } from 'react-icons/fa'
 import API from '../utils/api'
+import { getCached } from '../utils/dataCache'
 
 const quickLinks = [
   { name: 'Home',     path: '/' },
@@ -10,23 +10,42 @@ const quickLinks = [
   { name: 'Book Now', path: '/booking' },
 ]
 
-const contactItems = [
-  { icon: FaMapMarkerAlt, text: 'Burewala, Punjab, Pakistan' },
-  { icon: FaPhone,        text: '0300-1234567' },
-  { icon: FaEnvelope,     text: 'info@beautifyhub.com' },
-]
-
 export default function Footer() {
-  const [services, setServices] = useState([])
+  const [categories, setCategories] = useState(() => {
+    const cached = getCached('categoriesCache') || []
+    return [...cached].filter(c => c.status === 'active').slice(0, 6)
+  })
+
+  const [contactInfo, setContactInfo] = useState({
+    email: 'info@beautifyhub.com',
+    phone: '0300-1234567'
+  })
 
   useEffect(() => {
-    API.get('/services')
+    API.get('/services/categories/all')
       .then(res => {
         const all = res.data.data || res.data || []
-        setServices(all.slice(0, 5))
+        setCategories([...all].filter(c => c.status === 'active').slice(0, 6))
+      })
+      .catch(() => {})
+
+    API.get('/auth/contact-info')
+      .then(res => {
+        if (res.data.success) {
+          setContactInfo({
+            email: res.data.email,
+            phone: res.data.phone
+          })
+        }
       })
       .catch(() => {})
   }, [])
+
+  const dynamicContactItems = [
+    { icon: '📍', text: 'Burewala, Punjab, Pakistan' },
+    { icon: '📞', text: contactInfo.phone },
+    { icon: '✉️', text: contactInfo.email },
+  ]
 
   return (
     <footer className="footer-premium">
@@ -60,7 +79,7 @@ export default function Footer() {
                 <Link
                   to={link.path}
                   className="footer-link"
-                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'instant' })}
                 >
                   {link.name}
                 </Link>
@@ -74,15 +93,16 @@ export default function Footer() {
               Our Services
               <span className="footer-heading-line" />
             </h5>
-            {services.length > 0 ? (
-              services.map(service => (
-                <div key={service._id} style={{ marginBottom: 12 }}>
+            {categories.length > 0 ? (
+              categories.map(category => (
+                <div key={category._id} style={{ marginBottom: 12 }}>
                   <Link
                     to="/services"
+                    state={{ filterCategory: category.name }}
                     className="footer-link"
-                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    onClick={() => window.scrollTo({ top: 0, behavior: 'instant' })}
                   >
-                    → {service.name}
+                    → {category.name}
                   </Link>
                 </div>
               ))
@@ -98,10 +118,10 @@ export default function Footer() {
               <span className="footer-heading-line" />
             </h5>
 
-            {contactItems.map(({ icon: Icon, text }, i) => (
+            {dynamicContactItems.map(({ icon, text }, i) => (
               <div key={i} className="footer-contact-item">
-                <div className="footer-contact-icon">
-                  <Icon style={{ color: '#C9748A', fontSize: 14 }} />
+                <div className="footer-contact-icon" style={{ fontSize: '0.9rem' }}>
+                  {icon}
                 </div>
                 <span className="footer-contact-text">{text}</span>
               </div>
@@ -110,13 +130,12 @@ export default function Footer() {
             {/* Business hours box */}
             <div className="footer-hours-box">
               <div style={{ color: '#D4A8B8', fontSize: 13, marginBottom: 8 }}>
-                <FaClock style={{ color: '#C9748A', marginRight: 8, fontSize: 12 }} />
-                Mon–Sat: 9AM – 8PM
+                ⏰ Mon–Sat: 10AM – 8PM
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="footer-status-dot" />
-                <span style={{ color: '#4CAF50', fontSize: 12, fontWeight: 600, fontFamily: '"DM Sans", sans-serif' }}>
-                  Currently Open
+                <span className="footer-status-dot" style={{ backgroundColor: new Date().getHours() >= 10 && new Date().getHours() < 20 ? '#4CAF50' : '#EF5350' }} />
+                <span style={{ color: new Date().getHours() >= 10 && new Date().getHours() < 20 ? '#4CAF50' : '#EF5350', fontSize: 12, fontWeight: 600, fontFamily: '"DM Sans", sans-serif' }}>
+                  {new Date().getHours() >= 10 && new Date().getHours() < 20 ? 'Currently Open' : 'Currently Closed'}
                 </span>
               </div>
             </div>

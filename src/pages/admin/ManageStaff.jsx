@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { FaPlus, FaEdit, FaTrash, FaCheck, FaTimes, FaCalendarCheck, FaHistory } from 'react-icons/fa';
+import { FaPlus, FaEdit, FaTrash, FaCheck, FaTimes, FaCalendarCheck, FaHistory, FaKey, FaEye, FaEyeSlash } from 'react-icons/fa';
 import { MdPersonOff, MdAccessTime } from 'react-icons/md';
 import { Modal } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import API from '../../utils/api';
+import { getCached, setCached } from '../../utils/dataCache';
 
 function getInitials(name) {
   const p = name.split(' ');
@@ -11,29 +12,49 @@ function getInitials(name) {
 }
 
 export default function ManageStaff() {
-  const [staff, setStaff] = useState([]);
-  const [leaves, setLeaves] = useState([]);
-  const [attendance, setAttendance] = useState([]);       // today's records
-  const [attHistory, setAttHistory] = useState([]);        // history records
-  const [attTab, setAttTab] = useState('today');           // 'today' | 'history'
+  const [staff, setStaff] = useState(() => getCached('staff') || []);
+  const [leaves, setLeaves] = useState(() => getCached('leaves') || []);
+  const [attendance, setAttendance] = useState([]);
+  const [attHistory, setAttHistory] = useState([]);
+  const [attTab, setAttTab] = useState('today');
   const [attHistoryDate, setAttHistoryDate] = useState('');
   const [attHistoryStaff, setAttHistoryStaff] = useState('');
-  const [markingId, setMarkingId] = useState(null);        // staffId being saved
-  const [loading, setLoading] = useState(true);
+  const [markingId, setMarkingId] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ name: '', email: '', phone: '', skills: '', assignedServices: [], workingHours: '', breakTime: '', commissionPercent: '' });
-  const [services, setServices] = useState([]);
+  const [form, setForm] = useState({ name: '', email: '', phone: '', skills: '', assignedServices: [], workingHours: '', breakTime: '', commissionPercent: '', salary: '', salaryType: 'cash', weeklyOffDay: 'Sunday' });
+  const [services, setServices] = useState(() => getCached('services') || []);
+  const [resetModal, setResetModal] = useState(false);
+  const [resetTarget, setResetTarget] = useState(null);   // { _id, name }
+  const [newPwd, setNewPwd] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const today = new Date().toISOString().split('T')[0];
 
   const prevLeaveCountRef = useRef(null);
 
+  const [countryCode, setCountryCode] = useState('+92');
+  const countryCodes = [
+    {code: '+92', flag: '🇵🇰', label: 'Pakistan'},
+    {code: '+1',  flag: '🇺🇸', label: 'USA'},
+    {code: '+44', flag: '🇬🇧', label: 'UK'},
+    {code: '+971', flag: '🇦🇪', label: 'UAE'},
+    {code: '+966', flag: '🇸🇦', label: 'Saudi Arabia'},
+    {code: '+91', flag: '🇮🇳', label: 'India'},
+    {code: '+880', flag: '🇧🇩', label: 'Bangladesh'},
+    {code: '+93', flag: '🇦🇫', label: 'Afghanistan'},
+  ];
+
   useEffect(() => {
     fetchStaff();
     fetchLeaves();
     fetchTodayAttendance();
-    API.get('/services').then(res => setServices(res.data.data || res.data));
+    API.get('/services').then(res => {
+      setServices(res.data.data || res.data);
+      setCached('services', res.data.data || res.data);
+    });
 
     // ⏱ Real-time polling — check for new leave requests every 8 seconds
     const pollInterval = setInterval(async () => {
@@ -63,18 +84,20 @@ export default function ManageStaff() {
   const fetchStaff = async () => {
     try {
       const res = await API.get('/staff');
-      setStaff(res.data.data || res.data);
+      const data = res.data.data || res.data;
+      setStaff(data);
+      setCached('staff', data);
     } catch (err) {
       toast.error('Failed to load staff');
-    } finally {
-      setLoading(false);
     }
   };
 
   const fetchLeaves = async () => {
     try {
       const res = await API.get('/staff/leaves/all');
-      setLeaves(res.data.data || res.data);
+      const data = res.data.data || res.data;
+      setLeaves(data);
+      setCached('leaves', data);
     } catch (err) { console.error(err); }
   };
 
@@ -130,38 +153,63 @@ export default function ManageStaff() {
 
   const openAdd = () => {
     setEditingId(null);
-    setForm({ name: '', email: '', phone: '', skillsArray: [], assignedServices: [], workingHours: '', breakTime: '', commissionPercent: '' });
+    setCountryCode('+92');
+    setForm({ name: '', email: '', phone: '', skillsArray: [], assignedServices: [], workingHours: '', breakTime: '', commissionPercent: '', salary: '', salaryType: 'cash', weeklyOffDay: 'Sunday' });
     setShowModal(true);
   };
 
   const openEdit = (s) => {
     setEditingId(s._id);
+    let pulledPhone = s.phone || '';
+    let pulledCode = '+92';
+    for (let c of countryCodes) {
+       if (pulledPhone.startsWith(c.code)) {
+         pulledCode = c.code;
+         pulledPhone = pulledPhone.slice(c.code.length);
+         break;
+       }
+    }
+    setCountryCode(pulledCode);
+
+    const [workingStart = '', workingEnd = ''] = (s.workingHours || '').split(' - ');
+    const [breakStart = '', breakEnd = ''] = (s.breakTime || '').split(' - ');
     setForm({
-      name: s.name, email: s.email, phone: s.phone || '',
+      name: s.name, email: s.email, phone: pulledPhone,
       skillsArray: Array.isArray(s.skills)
         ? s.skills.map(sk => typeof sk === 'string' ? { skillName: sk, level: 'beginner' } : sk)
         : [],
       assignedServices: s.assignedServices?.map(sv => sv._id || sv) || [],
-      workingHours: s.workingHours || '', breakTime: s.breakTime || '',
-      commissionPercent: String(s.commissionPercent || s.commission || '')
+      workingHours: s.workingHours || '', workingStart, workingEnd,
+      breakTime: s.breakTime || '', breakStart, breakEnd,
+      commissionPercent: String(s.commissionPercent || s.commission || ''),
+      salary: String(s.salary || ''),
+      salaryType: s.salaryType || 'cash',
+      weeklyOffDay: s.weeklyOffDay || 'Sunday',
     });
     setShowModal(true);
   };
 
   const handleSave = async () => {
-    if (!form.name) return toast.warn('Name is required');
+    if (!form.name || !form.email || !form.phone || !form.commissionPercent || !form.workingHours || !form.breakTime || !form.salary) {
+      return toast.warn('Please fill all required fields');
+    }
+    if (form.phone.length !== 11) return toast.warn('Phone number must be exactly 11 digits');
+
     try {
       const skillsArray = form.skillsArray || [];
       const skillNames = skillsArray.map(s => s.skillName).filter(Boolean);
 
       if (editingId) {
         const payload = {
-          name: form.name, email: form.email, phone: form.phone,
+          name: form.name, email: form.email, phone: `${countryCode}${form.phone}`,
           commissionPercent: Number(form.commissionPercent || 0),
           workingHours: form.workingHours || '',
           breakTime: form.breakTime || '',
           skills: skillNames,
-          assignedServices: form.assignedServices || []
+          assignedServices: form.assignedServices || [],
+          salary: Number(form.salary || 0),
+          salaryType: form.salaryType || 'cash',
+          weeklyOffDay: form.weeklyOffDay || 'Sunday',
         };
         // Optimistic: update state immediately
         setStaff(prev => prev.map(s => s._id === editingId ? { ...s, ...payload } : s));
@@ -174,13 +222,16 @@ export default function ManageStaff() {
         const autoPassword = Math.random().toString(36).slice(-8) + '@Hub1';
         const payload = {
           name: form.name, email: form.email,
-          password: autoPassword, phone: form.phone,
+          password: autoPassword, phone: `${countryCode}${form.phone}`,
           commissionPercent: Number(form.commissionPercent || 0),
           workingHours: form.workingHours || '',
           breakTime: form.breakTime || '',
           skills: skillNames,
           assignedServices: form.assignedServices || [],
-          role: 'staff'
+          role: 'staff',
+          salary: Number(form.salary || 0),
+          salaryType: form.salaryType || 'cash',
+          weeklyOffDay: form.weeklyOffDay || 'Sunday',
         };
         setShowModal(false);
         const res = await API.post('/staff', payload);
@@ -240,6 +291,27 @@ export default function ManageStaff() {
     }
   };
 
+  const openResetPwd = (s) => {
+    setResetTarget(s);
+    setNewPwd('');
+    setShowPwd(false);
+    setResetModal(true);
+  };
+
+  const handleResetPassword = async () => {
+    if (!newPwd || newPwd.trim().length < 6) return toast.warn('Password must be at least 6 characters');
+    setResetting(true);
+    try {
+      await API.put(`/staff/${resetTarget._id}/reset-password`, { newPassword: newPwd });
+      toast.success(`🔑 Password reset for ${resetTarget.name}!`);
+      setResetModal(false);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset password');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleLeaveStatus = async (id, status) => {
     try {
       await API.put(`/staff/leaves/${id}/status`, { status });
@@ -262,11 +334,7 @@ export default function ManageStaff() {
   };
 
 
-  if (loading) return (
-    <div className="d-flex justify-content-center align-items-center" style={{ minHeight: 400 }}>
-      <div className="spinner-border" style={{ color: 'var(--accent-rose)' }} role="status" />
-    </div>
-  );
+
 
   return (
     <div>
@@ -276,16 +344,29 @@ export default function ManageStaff() {
           <div key={s._id} className="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay={i * 80}>
             <div className="staff-card">
               <div className="initials-avatar">{getInitials(s.name)}</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.2rem', marginBottom: 8, color: 'var(--text-primary)' }}>{s.name}</div>
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 4 }}>{s.email}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800, marginBottom: 8, color: 'var(--text-primary)' }}>{s.name}</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 4 }}>{s.email}</div>
               <div className="d-flex flex-wrap gap-1 justify-content-center mb-3">
-                {(s.skills || []).map((skill, j) => <span key={j} className="badge-rose" style={{ fontSize: '0.7rem' }}>{skill}</span>)}
+                {(s.skills || []).map((skill, j) => <span key={j} className="badge-rose" style={{ fontSize: '0.8rem', fontWeight: 700 }}>{skill}</span>)}
               </div>
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 4 }}>Commission: <span className="badge-gold">{s.commissionPercent || s.commission || 0}%</span></div>
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 12 }}>{s.workingHours}</div>
+              <div style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 700, marginBottom: 6 }}>
+                Commission: <span className="badge-gold" style={{ fontSize: '1rem', padding: '4px 8px' }}>{s.commissionPercent || s.commission || 0}%</span>
+              </div>
+              {s.salary > 0 && (
+                <div style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 700, marginBottom: 6 }}>
+                  Salary: <span style={{ color: '#66BB6A', fontSize: '1rem' }}>Rs.{s.salary?.toLocaleString()}</span> <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 500 }}>via {s.salaryType === 'online' ? '🏦 Online' : '💵 Cash'}</span>
+                </div>
+              )}
+              {s.weeklyOffDay && (
+                <div style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 700, marginBottom: 6 }}>
+                  Off Day: <span className="badge-rose" style={{ fontSize: '0.85rem' }}>{s.weeklyOffDay}</span>
+                </div>
+              )}
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontWeight: 700, marginBottom: 16 }}>🕒 {s.workingHours}</div>
               <div className="d-flex gap-2 justify-content-center">
-                <button onClick={() => openEdit(s)} style={{ background: 'rgba(232,160,180,0.08)', border: 'none', color: 'var(--accent-rose)', borderRadius: 8, padding: '6px 14px', cursor: 'pointer' }}><FaEdit /></button>
-                <button onClick={() => handleDelete(s._id)} style={{ background: 'rgba(239,83,80,0.08)', border: 'none', color: '#EF5350', borderRadius: 8, padding: '6px 14px', cursor: 'pointer' }}><FaTrash /></button>
+                <button onClick={() => openEdit(s)} title="Edit" style={{ background: 'rgba(232,160,180,0.08)', border: 'none', color: 'var(--accent-rose)', borderRadius: 8, padding: '6px 14px', cursor: 'pointer' }}><FaEdit /></button>
+                <button onClick={() => openResetPwd(s)} title="Reset Password" style={{ background: 'rgba(100,181,246,0.08)', border: 'none', color: '#64B5F6', borderRadius: 8, padding: '6px 14px', cursor: 'pointer' }}><FaKey /></button>
+                <button onClick={() => handleDelete(s._id)} title="Delete" style={{ background: 'rgba(239,83,80,0.08)', border: 'none', color: '#EF5350', borderRadius: 8, padding: '6px 14px', cursor: 'pointer' }}><FaTrash /></button>
               </div>
             </div>
           </div>
@@ -582,12 +663,23 @@ export default function ManageStaff() {
         <Modal.Header closeButton><Modal.Title>{editingId ? 'Edit Staff' : 'Add Staff'}</Modal.Title></Modal.Header>
         <Modal.Body>
           <div className="row g-3">
-            <div className="col-md-6"><label className="form-label-gold">Name</label><input className="form-control form-control-dark" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-            <div className="col-md-6"><label className="form-label-gold">Email</label><input className="form-control form-control-dark" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
-            <div className="col-md-6"><label className="form-label-gold">Phone</label><input className="form-control form-control-dark" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
-            <div className="col-md-6"><label className="form-label-gold">Commission %</label><input type="number" className="form-control form-control-dark" value={form.commissionPercent} onChange={e => setForm({ ...form, commissionPercent: e.target.value })} /></div>
+            <div className="col-md-6"><label className="form-label-gold">Name *</label><input className="form-control form-control-dark" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
+            <div className="col-md-6"><label className="form-label-gold">Email *</label><input className="form-control form-control-dark" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
+            <div className="col-md-6">
+              <label className="form-label-gold">Phone *</label>
+              <div className="input-group">
+                <select className="form-select form-select-dark" style={{maxWidth: 110, fontSize: '0.85rem'}} value={countryCode} onChange={e => setCountryCode(e.target.value)}>
+                  {countryCodes.map(c => <option key={c.code} value={c.code}>{c.flag} {c.code}</option>)}
+                </select>
+                <input className="form-control form-control-dark" placeholder="11 digits (e.g. 03001234567)" value={form.phone} onChange={e => {
+                  let val = e.target.value.replace(/\D/g, '');
+                  if (val.length <= 11) setForm({...form, phone: val});
+                }} />
+              </div>
+            </div>
+            <div className="col-md-6"><label className="form-label-gold">Commission % *</label><input type="number" className="form-control form-control-dark" value={form.commissionPercent} onChange={e => setForm({ ...form, commissionPercent: e.target.value })} /></div>
             <div className="col-12">
-              <label className="form-label-gold">Skills & Level</label>
+              <label className="form-label-gold">Skills &amp; Level</label>
               {(form.skillsArray || []).map((sk, idx) => (
                 <div key={idx} style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
                   <input
@@ -629,20 +721,147 @@ export default function ManageStaff() {
                 onChange={e => setForm({...form,
                   assignedServices: Array.from(e.target.selectedOptions, opt => opt.value)
                 })}
-                style={{ minHeight: 120, background: 'rgba(255,255,255,0.05)' }}
+                style={{ minHeight: 120 }}
               >
                 {services.map(s => (
-                  <option key={s._id} value={s._id} style={{ background: '#1C0A1A', padding: 8 }}>
+                  <option key={s._id} value={s._id}>
                     {s.name} — Rs.{s.price}
                   </option>
                 ))}
               </select>
             </div>
-            <div className="col-md-6"><label className="form-label-gold">Working Hours</label><input className="form-control form-control-dark" value={form.workingHours} onChange={e => setForm({ ...form, workingHours: e.target.value })} placeholder="10:00AM - 7:00PM" /></div>
-            <div className="col-md-6"><label className="form-label-gold">Break Time</label><input className="form-control form-control-dark" value={form.breakTime} onChange={e => setForm({ ...form, breakTime: e.target.value })} placeholder="1:00PM - 2:00PM" /></div>
+            <div className="col-md-6">
+              <label className="form-label-gold">Working Hours *</label>
+              <div className="d-flex align-items-center gap-2">
+                <input
+                  type="time"
+                  className="form-control form-control-dark"
+                  value={form.workingStart || ''}
+                  onChange={e => setForm({ ...form, workingStart: e.target.value, workingHours: `${e.target.value} - ${form.workingEnd || ''}` })}
+                />
+                <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>to</span>
+                <input
+                  type="time"
+                  className="form-control form-control-dark"
+                  value={form.workingEnd || ''}
+                  onChange={e => setForm({ ...form, workingEnd: e.target.value, workingHours: `${form.workingStart || ''} - ${e.target.value}` })}
+                />
+              </div>
+            </div>
+            <div className="col-md-6">
+              <label className="form-label-gold">Break Time *</label>
+              <div className="d-flex align-items-center gap-2">
+                <input
+                  type="time"
+                  className="form-control form-control-dark"
+                  value={form.breakStart || ''}
+                  onChange={e => setForm({ ...form, breakStart: e.target.value, breakTime: `${e.target.value} - ${form.breakEnd || ''}` })}
+                />
+                <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>to</span>
+                <input
+                  type="time"
+                  className="form-control form-control-dark"
+                  value={form.breakEnd || ''}
+                  onChange={e => setForm({ ...form, breakEnd: e.target.value, breakTime: `${form.breakStart || ''} - ${e.target.value}` })}
+                />
+              </div>
+            </div>
+
+            {/* ── Salary Section ── */}
+            <div className="col-12">
+              <div style={{ height: 1, background: 'var(--glass-border)', margin: '8px 0' }} />
+              <div style={{ color: 'var(--accent-gold)', fontWeight: 700, fontSize: '0.82rem', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+                💰 Salary Settings
+              </div>
+            </div>
+            <div className="col-md-4">
+              <label className="form-label-gold">Monthly Salary (Rs.)</label>
+              <input
+                type="number"
+                className="form-control form-control-dark"
+                placeholder="e.g. 25000"
+                value={form.salary}
+                onChange={e => setForm({ ...form, salary: e.target.value })}
+              />
+            </div>
+            <div className="col-md-4">
+              <label className="form-label-gold">Salary Method</label>
+              <select
+                className="form-select form-select-dark"
+                value={form.salaryType}
+                onChange={e => setForm({ ...form, salaryType: e.target.value })}
+              >
+                <option value="cash">💵 Cash (Hand to Hand)</option>
+                <option value="online">🏦 Online Transfer</option>
+              </select>
+            </div>
+            <div className="col-md-4">
+              <label className="form-label-gold">Weekly Off Day</label>
+              <select
+                className="form-select form-select-dark"
+                value={form.weeklyOffDay}
+                onChange={e => setForm({ ...form, weeklyOffDay: e.target.value })}
+              >
+                {['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map(d => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </Modal.Body>
         <Modal.Footer><button className="btn-outline-gold" onClick={() => setShowModal(false)}>Cancel</button><button className="btn-gold" onClick={handleSave}>{editingId ? 'Update' : 'Add'} Staff</button></Modal.Footer>
+      </Modal>
+
+      {/* ════ Reset Password Modal ════ */}
+      <Modal show={resetModal} onHide={() => setResetModal(false)} centered className="modal-dark" size="sm">
+        <Modal.Header closeButton>
+          <Modal.Title style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <FaKey style={{ color: '#64B5F6' }} /> Reset Password
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 16 }}>
+            Set a new password for <strong style={{ color: 'var(--accent-rose)' }}>{resetTarget?.name}</strong>.
+            They will be notified via dashboard notification.
+          </div>
+          <label className="form-label-gold">New Password</label>
+          <div style={{ position: 'relative' }}>
+            <input
+              type={showPwd ? 'text' : 'password'}
+              className="form-control form-control-dark"
+              placeholder="Min. 6 characters"
+              value={newPwd}
+              onChange={e => setNewPwd(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && handleResetPassword()}
+              style={{ paddingRight: 40 }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPwd(p => !p)}
+              style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0 }}
+            >
+              {showPwd ? <FaEyeSlash /> : <FaEye />}
+            </button>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <button
+              style={{ background: 'rgba(100,181,246,0.08)', border: '1px solid rgba(100,181,246,0.3)', color: '#64B5F6', borderRadius: 8, padding: '5px 12px', cursor: 'pointer', fontSize: '0.78rem' }}
+              onClick={() => {
+                const auto = Math.random().toString(36).slice(-8) + '@Hub1';
+                setNewPwd(auto);
+                setShowPwd(true);
+              }}
+            >
+              🎲 Auto-generate
+            </button>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <button className="btn-outline-gold" onClick={() => setResetModal(false)}>Cancel</button>
+          <button className="btn-gold" onClick={handleResetPassword} disabled={resetting}>
+            {resetting ? '⏳ Resetting...' : '🔑 Reset Password'}
+          </button>
+        </Modal.Footer>
       </Modal>
     </div>
   );

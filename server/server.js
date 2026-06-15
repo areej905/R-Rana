@@ -10,10 +10,12 @@ import staffRoutes from './routes/staffRoutes.js'
 import inventoryRoutes from './routes/inventoryRoutes.js'
 import paymentRoutes from './routes/paymentRoutes.js'
 import reportRoutes from './routes/reportRoutes.js'
-import promoRoutes from './routes/promoRoutes.js'
+import orderRoutes from './routes/orderRoutes.js'
+import salaryRoutes from './routes/salaryRoutes.js'
 import notificationRoutes from './routes/notificationRoutes.js'
-import emailTemplateRoutes from './routes/emailTemplateRoutes.js'
-import voucherRoutes from './routes/voucherRoutes.js'
+import customerRoutes from './routes/customerRoutes.js'
+import paymentSettingsRoutes from './routes/paymentSettingsRoutes.js'
+import uploadRoutes from './routes/uploadRoutes.js'
 import { notFound, errorHandler } from './middleware/errorMiddleware.js'
 
 dotenv.config()
@@ -32,10 +34,12 @@ app.use('/api/staff', staffRoutes)
 app.use('/api/inventory', inventoryRoutes)
 app.use('/api/payments', paymentRoutes)
 app.use('/api/reports', reportRoutes)
-app.use('/api/promos', promoRoutes)
+app.use('/api/orders', orderRoutes)
+app.use('/api/salary', salaryRoutes)
 app.use('/api/notifications', notificationRoutes)
-app.use('/api/email-templates', emailTemplateRoutes)
-app.use('/api/vouchers', voucherRoutes)
+app.use('/api/customer', customerRoutes)
+app.use('/api/payment-settings', paymentSettingsRoutes)
+app.use('/api/upload', uploadRoutes)
 
 app.use(notFound)
 app.use(errorHandler)

@@ -11,6 +11,7 @@ const staffScheduleSchema = new mongoose.Schema(
     startTime: { type: String },
     endTime: { type: String },
     isOff: { type: Boolean, default: false },
+    bookings: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Booking' }], // Added for direct MongoDB visibility
   },
   { timestamps: true }
 )

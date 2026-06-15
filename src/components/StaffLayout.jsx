@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { FaChartBar, FaCalendarCheck, FaPlaneDeparture, FaSignOutAlt, FaBars, FaTimes } from 'react-icons/fa';
+import { FaChartBar, FaCalendarCheck, FaPlaneDeparture, FaMoneyBillWave, FaUserCircle } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 
 const links = [
-  { to: '/staff/dashboard', icon: FaChartBar, label: 'Dashboard' },
-  { to: '/staff/bookings', icon: FaCalendarCheck, label: 'My Bookings' },
-  { to: '/staff/leave', icon: FaPlaneDeparture, label: 'Leave Apply' },
+  { to: '/staff/dashboard', icon: FaChartBar,       label: 'Dashboard'   },
+  { to: '/staff/bookings',  icon: FaCalendarCheck,  label: 'My Bookings' },
+  { to: '/staff/leave',     icon: FaPlaneDeparture, label: 'Leave Apply' },
+  { to: '/staff/salary',    icon: FaMoneyBillWave,  label: 'My Salary'   },
+  { to: '/staff/profile',   icon: FaUserCircle,     label: 'My Profile'  },
 ];
 
 function getInitials(name) {
@@ -30,35 +31,35 @@ export default function StaffLayout() {
 
   return (
     <div className="d-flex">
-      <button className="sidebar-toggle-btn d-lg-none" onClick={() => setSidebarOpen(true)}><FaBars /></button>
-      <div className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)}></div>
-      
+      <button className="sidebar-toggle-btn d-lg-none" onClick={() => setSidebarOpen(true)} style={{ zIndex: 999 }}>☰</button>
+      {sidebarOpen && <div className="sidebar-overlay open" onClick={() => setSidebarOpen(false)} style={{ display: 'block', zIndex: 998 }}></div>}
+
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-logo d-flex justify-content-between align-items-center">
           <span>✦ Staff Panel</span>
-          <FaTimes className="d-lg-none" onClick={() => setSidebarOpen(false)} style={{ cursor: 'pointer', color: 'var(--accent-rose)', fontSize: '1.2rem' }} />
+          <button className="d-lg-none" onClick={() => setSidebarOpen(false)} style={{ background: 'none', border: 'none', color: 'var(--accent-rose)', fontSize: '1.5rem', fontWeight: 700, padding: '4px 8px', cursor: 'pointer' }}>✕</button>
         </div>
-        <nav className="sidebar-nav d-flex flex-column gap-1">
+        <nav className="sidebar-nav d-flex flex-column">
           {links.map((link) => (
             <NavLink key={link.to} to={link.to} className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
-              <link.icon className="link-icon" />
-              <span>{link.label}</span>
+              <span className="link-icon-wrap"><link.icon /></span>
+              <span className="link-label">{link.label}</span>
             </NavLink>
           ))}
         </nav>
         <div className="sidebar-user">
           <div className="initials-avatar-sm">{getInitials(staffName)}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ color: 'var(--text-primary)', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{staffName}</div>
-            <span className="badge-gold" style={{ fontSize: '0.65rem' }}>Staff</span>
+            <div style={{ color: '#A83258', fontSize: '1rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{staffName}</div>
+            <span className="badge-rose" style={{ fontSize: '0.7rem', fontWeight: 700 }}>Staff</span>
           </div>
-          <button onClick={handleLogout} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }} title="Logout"><FaSignOutAlt /></button>
+          <button onClick={handleLogout} style={{ background: 'none', border: 'none', color: '#C4748A', cursor: 'pointer', padding: 4, fontSize: '0.9rem', fontWeight: 700 }} title="Logout">Logout</button>
         </div>
       </aside>
       <main className="main-content">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} style={{ width: '100%' }}>
+        <div style={{ width: '100%' }}>
           <Outlet />
-        </motion.div>
+        </div>
       </main>
     </div>
   );

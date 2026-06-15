@@ -12,7 +12,11 @@ const staffSchema = new mongoose.Schema(
     workingHours: { type: String, default: '' },
     breakTime: { type: String, default: '' },
     commissionPercent: { type: Number, default: 0 },
-    role: { type: String, default: 'staff' }
+    role: { type: String, default: 'staff' },
+    // Salary fields
+    salary:       { type: Number, default: 0 },
+    salaryType:   { type: String, enum: ['online', 'cash'], default: 'cash' },
+    weeklyOffDay: { type: String, enum: ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'], default: 'Sunday' }
   },
   { timestamps: true, collection: 'staff' }
 )
@@ -30,4 +34,4 @@ staffSchema.methods.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password)
 }
 
-export default mongoose.models.Staff || mongoose.model('Staff', staffSchema)
+export default mongoose.model('Staff', staffSchema)

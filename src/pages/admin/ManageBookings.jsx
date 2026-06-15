@@ -1,27 +1,39 @@
-import { useState, useEffect } from 'react';
-import { FaEye, FaTrash } from 'react-icons/fa';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { FaEye, FaTrash, FaSync } from 'react-icons/fa';
 import { Modal } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import API from '../../utils/api';
+import { getCached, setCached } from '../../utils/dataCache';
 
 export default function ManageBookings() {
-  const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [bookings, setBookings] = useState(() => getCached('bookings') || []);
+  const [staffList, setStaffList] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState({ status: 'all', paymentMethod: 'all', date: '' });
   const [showDetail, setShowDetail] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const pollRef = useRef(null);
 
-  useEffect(() => { fetchBookings(); }, []);
-
-  const fetchBookings = async () => {
+  const fetchBookings = useCallback(async (silent = false) => {
     try {
-      const res = await API.get('/bookings');
-      setBookings(res.data.data || res.data);
-    } catch (err) {
-      toast.error('Failed to load bookings');
-    } finally {
-      setLoading(false);
-    }
-  };
+      const [bRes, sRes] = await Promise.all([
+        API.get('/bookings'),
+        API.get('/staff')
+      ]);
+      const data = bRes.data.data || bRes.data;
+      setBookings(data);
+      setStaffList(sRes.data.data || sRes.data || []);
+      setCached('bookings', data);
+      setLastUpdated(new Date());
+    } catch { if (!silent) toast.error('Failed to load bookings'); }
+  }, []);
+
+  useEffect(() => {
+    fetchBookings();
+    // Real-time: poll every 20 seconds
+    pollRef.current = setInterval(() => fetchBookings(true), 20000);
+    return () => clearInterval(pollRef.current);
+  }, [fetchBookings]);
 
   const filtered = bookings.filter(b => {
     if (filter.status !== 'all' && b.status !== filter.status) return false;
@@ -50,6 +62,22 @@ export default function ManageBookings() {
     }
   };
 
+  const handleStaffAssign = async (id, staffAssigned) => {
+    try {
+      const assignedStaffObj = staffList.find(s => s._id === staffAssigned);
+      const preferredStaffName = assignedStaffObj ? assignedStaffObj.name : '';
+
+      await API.put(`/bookings/${id}`, { 
+        staffAssigned: staffAssigned || null,
+        preferredStaffName: preferredStaffName
+      });
+      toast.success('Staff assigned!');
+      fetchBookings();
+    } catch (err) {
+      toast.error('Failed to assign staff');
+    }
+  };
+
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this booking?')) return;
     setBookings(prev => prev.filter(b => b._id !== id));
@@ -64,15 +92,21 @@ export default function ManageBookings() {
 
   const statusColor = { pending: '#FFB74D', confirmed: '#D4A853', completed: '#66BB6A', cancelled: '#EF5350' };
 
-  if (loading) return (
-    <div className="d-flex justify-content-center align-items-center" style={{ minHeight: 400 }}>
-      <div className="spinner-border" style={{ color: 'var(--accent-rose)' }} role="status" />
-    </div>
-  );
+
 
   return (
     <div>
-      <div className="topbar"><h2 className="gradient-heading-sm">Manage Bookings</h2></div>
+      <div className="topbar">
+        <h2 className="gradient-heading-sm">Manage Bookings</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {lastUpdated && <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>🔄 {lastUpdated.toLocaleTimeString()}</span>}
+          <button onClick={() => fetchBookings()}
+            style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--glass-border)', color: 'var(--text-muted)',
+              borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <FaSync size={11} /> Refresh
+          </button>
+        </div>
+      </div>
 
       <div className="glass-card p-4 mb-4" data-aos="fade-up">
         <div className="row g-3 align-items-end">
@@ -103,29 +137,97 @@ export default function ManageBookings() {
         </div>
       </div>
 
+      {/* ── Today Alert ── */}
+      {(() => {
+        const t = new Date(); t.setHours(0,0,0,0);
+        const todayCount = bookings.filter(b => {
+          const d = new Date(b.bookingDate); d.setHours(0,0,0,0);
+          return d.getTime() === t.getTime() && b.status !== 'cancelled';
+        }).length;
+        return todayCount > 0 ? (
+          <div style={{ marginBottom: 16, padding: '12px 18px', borderRadius: 12,
+            background: 'rgba(255,183,77,0.07)', border: '1px solid rgba(255,183,77,0.25)',
+            color: '#FFB74D', fontSize: '0.85rem', fontWeight: 700 }}>
+            ☀️ {todayCount} booking(s) scheduled for today
+          </div>
+        ) : null;
+      })()}
+
       <div className="glass-card p-4" data-aos="fade-up">
         <div className="table-responsive">
-          <table className="table-dark-custom" style={{ minWidth: '900px' }}>
-            <thead><tr><th>ID</th><th>Customer</th><th>Phone</th><th>Date</th><th>Time</th><th>Amount</th><th>Payment</th><th>Pay Status</th><th>Status</th><th>Actions</th></tr></thead>
+          <table className="table-dark-custom" style={{ minWidth: '960px' }}>
+            <thead><tr><th>ID</th><th>Customer</th><th>Phone</th><th>Staff</th><th>Date</th><th>Time</th><th>Amount</th><th>Payment</th><th>Pay Status</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {filtered.map(b => (
                 <tr key={b._id}>
                   <td style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>{b.bookingId}</td>
                   <td>{b.customerName}</td>
                   <td>{b.phone}</td>
-                  <td>{b.bookingDate ? new Date(b.bookingDate).toLocaleDateString() : '—'}</td>
+                  <td style={{ fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <select
+                        value={b.staffAssigned?._id || b.staffAssigned || ''}
+                        onChange={e => handleStaffAssign(b._id, e.target.value)}
+                        style={{
+                          padding: '2px 4px', fontSize: '0.75rem', borderRadius: 4,
+                          border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.05)',
+                          color: 'var(--text-primary)', maxWidth: 120
+                        }}
+                      >
+                        <option value="">Unassigned</option>
+                        {staffList.map(s => (
+                          <option key={s._id} value={s._id}>{s.name}</option>
+                        ))}
+                      </select>
+                      {b.preferredStaffName && (
+                        <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
+                          Pref: {b.preferredStaffName}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString() : '—'}
+                    {(() => { const d = new Date(b.bookingDate); const t = new Date(); return d.toDateString() === t.toDateString() ? <span style={{ display: 'block', fontSize: '0.68rem', color: '#FFB74D', fontWeight: 700 }}>TODAY</span> : null; })()}
+                  </td>
                   <td>{b.timeSlot}</td>
                   <td>Rs. {(b.totalAmount || 0).toLocaleString()}</td>
-                  <td><span className="badge-gold">{b.paymentMethod}</span></td>
                   <td>
-                    <select className="form-select form-select-dark" value={b.paymentStatus} onChange={e => handlePaymentStatus(b._id, e.target.value)} style={{ padding: '4px 8px', fontSize: '0.8rem', minWidth: 100 }}>
+                    <span className={
+                      /easypaisa/i.test(b.paymentMethod) ? 'badge-easypaisa' :
+                      /jazz/i.test(b.paymentMethod)      ? 'badge-jazzcash'  :
+                      'badge-cash'
+                    }>
+                      {b.paymentMethod}
+                    </span>
+                  </td>
+                  <td>
+                    <select
+                      value={b.paymentStatus}
+                      onChange={e => handlePaymentStatus(b._id, e.target.value)}
+                      style={{
+                        padding: '4px 10px', fontSize: '0.83rem', fontWeight: 700,
+                        borderRadius: 4, border: '1px solid rgba(99,102,241,0.35)',
+                        background: 'rgba(99,102,241,0.10)', color: '#6366f1',
+                        minWidth: 100, cursor: 'pointer',
+                      }}
+                    >
                       <option value="pending">Pending</option>
                       <option value="paid">Paid</option>
                       <option value="refunded">Refunded</option>
                     </select>
                   </td>
                   <td>
-                    <select className="form-select form-select-dark" value={b.status} onChange={e => handleStatusChange(b._id, e.target.value)} style={{ padding: '4px 8px', fontSize: '0.8rem', minWidth: 120 }}>
+                    <select
+                      value={b.status}
+                      onChange={e => handleStatusChange(b._id, e.target.value)}
+                      style={{
+                        padding: '4px 10px', fontSize: '0.83rem', fontWeight: 700,
+                        borderRadius: 4, border: '1px solid rgba(249,115,22,0.35)',
+                        background: 'rgba(249,115,22,0.10)', color: '#ea6c0a',
+                        minWidth: 120, cursor: 'pointer',
+                      }}
+                    >
                       <option value="pending">Pending</option>
                       <option value="confirmed">Confirmed</option>
                       <option value="completed">Completed</option>
@@ -141,7 +243,7 @@ export default function ManageBookings() {
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 24 }}>No bookings found</td></tr>
+                <tr><td colSpan={11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 24 }}>No bookings found</td></tr>
               )}
             </tbody>
           </table>
@@ -157,6 +259,7 @@ export default function ManageBookings() {
                 ['Customer', showDetail.customerName],
                 ['Phone', showDetail.phone],
                 ['Email', showDetail.email],
+                ['Staff Assigned', showDetail.staffAssigned?.name || showDetail.preferredStaffName || 'Any'],
                 ['Services', Array.isArray(showDetail.services) ? showDetail.services.map(s => typeof s === 'object' ? s.name : s).join(', ') : showDetail.services],
                 ['Date & Time', `${showDetail.bookingDate ? new Date(showDetail.bookingDate).toLocaleDateString() : '—'} at ${showDetail.timeSlot || '—'}`],
                 ['Payment Method', showDetail.paymentMethod],

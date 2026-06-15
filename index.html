@@ -3,20 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <script>
-    if (history.scrollRestoration) {
-      history.scrollRestoration = 'manual';
-    }
-    window.onbeforeunload = function() {
-      window.scrollTo(0, 0);
-    }
+    if (history.scrollRestoration) history.scrollRestoration = 'manual';
+    window.onbeforeunload = function() { window.scrollTo(0, 0); }
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Beautify Hub — Royal Beauty Saloon. Premium beauty services, bridal makeup, hair care, skin care, and more in Burewala, Pakistan." />
   <meta name="theme-color" content="#050208" />
   <title>Beautify Hub — Royal Beauty Saloon</title>
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+  <!-- Google Fonts: preconnect first for zero-latency DNS -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet" />
+  <!-- font-display=swap so text shows immediately with fallback font -->
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;0,700;1,400&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Preload hero image so it's ready before React paints -->
+  <link rel="preload" as="image" href="https://images.unsplash.com/photo-1560066984-138dadb4c035?w=900&q=75&auto=format" />
 </head>
 <body>
   <div id="root"></div>

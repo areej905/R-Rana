@@ -49,8 +49,8 @@ export const protect = asyncHandler(async (req, res, next) => {
 })
 
 export const adminOnly = (req, res, next) => {
-  // Accept if role is 'admin' OR if user was found in Admin collection (req.userType)
-  if (req.user && (req.user.role === 'admin' || req.userType === 'admin')) {
+  // Only 'admin' role — finance users must NOT get through here
+  if (req.user && req.user.role === 'admin') {
     next()
   } else {
     res.status(403)
@@ -64,5 +64,23 @@ export const staffOnly = (req, res, next) => {
   } else {
     res.status(403)
     throw new Error('Access denied: Staff or Admins only')
+  }
+}
+
+export const financeOnly = (req, res, next) => {
+  if (req.user && (req.user.role === 'finance' || req.user.role === 'admin')) {
+    next()
+  } else {
+    res.status(403)
+    throw new Error('Access denied: Finance or Admins only')
+  }
+}
+
+export const adminOrFinance = (req, res, next) => {
+  if (req.user && (req.user.role === 'admin' || req.user.role === 'finance')) {
+    next()
+  } else {
+    res.status(403)
+    throw new Error('Access denied: Admin or Finance only')
   }
 }

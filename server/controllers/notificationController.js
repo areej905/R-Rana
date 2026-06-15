@@ -24,7 +24,9 @@ export const markAsRead = asyncHandler(async (req, res) => {
 
 export const markAllAsRead = asyncHandler(async (req, res) => {
   const { recipientId } = req.body
-  await Notification.updateMany({ recipient: recipientId, isRead: false }, { isRead: true })
+  const filter = { isRead: false }
+  if (recipientId && recipientId !== 'null') filter.recipient = recipientId
+  await Notification.updateMany(filter, { isRead: true })
   res.json({ success: true, message: 'All notifications marked as read' })
 })
 
@@ -32,4 +34,12 @@ export const deleteNotification = asyncHandler(async (req, res) => {
   const notification = await Notification.findByIdAndDelete(req.params.id)
   if (!notification) { res.status(404); throw new Error('Notification not found') }
   res.json({ success: true, message: 'Notification deleted' })
+})
+
+export const clearAllNotifications = asyncHandler(async (req, res) => {
+  const { recipientId } = req.query
+  const filter = {}
+  if (recipientId && recipientId !== 'null') filter.recipient = recipientId
+  await Notification.deleteMany(filter)
+  res.json({ success: true, message: 'All notifications cleared' })
 })

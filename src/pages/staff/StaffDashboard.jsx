@@ -9,21 +9,67 @@ export default function StaffDashboard() {
   const staffId = localStorage.getItem('staffId');
   const [bookings, setBookings] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [profile, setProfile] = useState(null);
 
   useEffect(() => {
+    // 1️⃣ Try cached data instantly (if fresh < 2 mins)
+    try {
+      const cached = JSON.parse(localStorage.getItem('staffDashboardCache') || 'null');
+      if (cached && (Date.now() - cached.cachedAt) < 2 * 60 * 1000) {
+        if (cached.data.bookings) setBookings(cached.data.bookings);
+        if (cached.data.profile) setProfile(cached.data.profile);
+        if (cached.data.notifications) setNotifications(cached.data.notifications);
+      }
+    } catch { }
+
+    const updateCache = (key, value) => {
+      try {
+        const cache = JSON.parse(localStorage.getItem('staffDashboardCache') || '{"data":{}}');
+        cache.data[key] = value;
+        cache.cachedAt = Date.now();
+        localStorage.setItem('staffDashboardCache', JSON.stringify(cache));
+      } catch { }
+    };
+
     API.get('/bookings').then(res => {
-      const today = new Date().toDateString();
+      const todayStr = new Date().toLocaleDateString();
       const todayBookings = (res.data.data || res.data)
-        .filter(b => new Date(b.bookingDate).toDateString() === today &&
-          (b.staffAssigned?.name === staffName || b.staffAssigned === staffId || b.staffAssigned?._id === staffId));
+        .filter(b => {
+          const bDate = new Date(b.bookingDate).toLocaleDateString();
+          const isToday = bDate === todayStr;
+          const assignedName = b.staffAssigned?.name || b.staffAssigned;
+          const prefName = b.preferredStaffName || '';
+          
+          const isForMe = 
+            assignedName === staffName || 
+            assignedName === staffId || 
+            b.staffAssigned?._id === staffId ||
+            prefName === staffName;
+
+          return isToday && isForMe;
+        });
       setBookings(todayBookings);
+      updateCache('bookings', todayBookings);
     }).catch(() => {});
+
+    // Fetch staff profile for real salary/commission values
+    if (staffId) {
+      API.get('/staff/me')
+        .then(res => {
+          setProfile(res.data.data);
+          updateCache('profile', res.data.data);
+        })
+        .catch(() => {});
+    }
 
     // Fetch notifications + poll every 10s
     const loadNotifs = () => {
       if (staffId) {
         API.get(`/notifications?recipient=${staffId}`)
-          .then(res => setNotifications(res.data.data || []))
+          .then(res => {
+            setNotifications(res.data.data || []);
+            updateCache('notifications', res.data.data || []);
+          })
           .catch(() => {});
       }
     };
@@ -46,10 +92,14 @@ export default function StaffDashboard() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
 
+  const commissionRate = (profile?.commissionPercent || 0) / 100;
+  const commissionEarned = bookings.filter(b => b.status === 'completed').reduce((acc, b) => acc + (b.totalAmount * commissionRate), 0);
+
   const stats = [
     { label: 'Completed Today', value: completedToday, icon: FaCheckCircle, borderColor: '#66BB6A', iconBg: 'rgba(76,175,80,0.12)', iconColor: '#66BB6A' },
     { label: 'Upcoming', value: bookings.filter(b => b.status === 'confirmed' || b.status === 'pending').length, icon: FaClock, borderColor: '#D4A853', iconBg: 'rgba(212,168,83,0.12)', iconColor: '#D4A853' },
-    { label: 'Commission Earned', value: 'Rs. ' + bookings.filter(b => b.status === 'completed').reduce((acc, b) => acc + (b.totalAmount * 0.1), 0).toLocaleString(), icon: FaDollarSign, borderColor: '#E8A0B4', iconBg: 'rgba(232,160,180,0.12)', iconColor: '#E8A0B4' },
+    { label: 'Commission Earned', value: 'Rs. ' + commissionEarned.toLocaleString(), icon: FaDollarSign, borderColor: '#E8A0B4', iconBg: 'rgba(232,160,180,0.12)', iconColor: '#E8A0B4' },
+    { label: 'Base Salary / Month', value: 'Rs. ' + (profile?.salary || 0).toLocaleString(), icon: FaDollarSign, borderColor: '#9C27B0', iconBg: 'rgba(156,39,176,0.12)', iconColor: '#9C27B0' },
   ];
 
   return (
@@ -138,14 +188,14 @@ export default function StaffDashboard() {
         </div>
       )}
 
-      {/* ─── Stats ──────────────────────────────────────────── */}
-      <div className="staff-stats-grid mb-4" style={{ width: '100%' }}>
-        {stats.map((stat, i) => (
-          <div key={i} data-aos="fade-up" data-aos-delay={i * 100}>
-            <div className="stat-card" style={{ borderLeft: `3px solid ${stat.borderColor}`, width: '100%', padding: 24, textAlign: 'center' }}>
-              <div className="stat-icon" style={{ background: stat.iconBg, color: stat.iconColor, margin: '0 auto 16px' }}><stat.icon /></div>
-              <div className="stat-value">{stat.value}</div>
-              <div className="stat-label">{stat.label}</div>
+      {/* ─── Stats Grid ─── */}
+      <div className="row g-3 mb-4" data-aos="fade-up" data-aos-delay="100">
+        {stats.map((st, i) => (
+          <div key={i} className="col-6 col-md-3">
+            <div className="stat-card" style={{ border: `1.5px solid ${st.borderColor}30` }}>
+              <div className="stat-icon" style={{ background: st.iconBg, color: st.iconColor }}><st.icon /></div>
+              <div className="stat-value">{st.value}</div>
+              <div className="stat-label">{st.label} {(st.label === 'Commission Earned' && profile?.commissionPercent > 0) && <span style={{fontSize:9, color: 'var(--text-muted)'}}>({profile.commissionPercent}%)</span>}</div>
             </div>
           </div>
         ))}

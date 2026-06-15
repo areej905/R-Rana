@@ -1,20 +1,21 @@
 import express from 'express'
 import {
-  getAllStaff, getStaffById, createStaff, updateStaff, deleteStaff,
+  getAllStaff, getStaffById, createStaff, updateStaff, deleteStaff, resetStaffPassword,
   getLeaves, getMyLeaves, applyLeave, updateLeaveStatus,
   requestLeaveCancel, confirmLeaveCancel,
   getAttendance, markAttendance, markCheckOut,
   getSchedule, setSchedule,
   getSkills, addSkill, deleteSkillsByStaff,
   getAssignments, assignService,
-  getAvailableStaff,
+  getAvailableStaff, getStaffSlots,
 } from '../controllers/staffController.js'
-import { protect, adminOnly, staffOnly } from '../middleware/authMiddleware.js'
+import { protect, adminOnly, staffOnly, adminOrFinance } from '../middleware/authMiddleware.js'
 
 const router = express.Router()
 
 // ── Public (no auth) ──────────────────────────────────────────────────────────
 router.get('/available', getAvailableStaff)
+router.get('/slots', getStaffSlots)   // GET /api/staff/slots?staffId=xxx&date=2026-04-05
 
 // ── Leave (MUST be before /:id) ───────────────────────────────────────────────
 router.get('/leaves/all',                 protect, adminOnly, getLeaves)          // admin: all
@@ -43,10 +44,12 @@ router.get('/assignments/all', protect, adminOnly, getAssignments)
 router.post('/assignments/assign', protect, adminOnly, assignService)
 
 // ── Staff CRUD (/:id must come LAST) ─────────────────────────────────────────
-router.get('/', protect, adminOnly, getAllStaff)
-router.post('/', protect, adminOnly, createStaff)
+router.get('/', protect, adminOrFinance, getAllStaff)    // Finance can VIEW staff for salary management
+router.post('/', protect, adminOnly, createStaff)         // Only Admin can CREATE
+router.get('/me', protect, getStaffById)            // staff: own profile (uses req.user._id)
 router.get('/:id', protect, getStaffById)
 router.put('/:id', protect, adminOnly, updateStaff)
+router.put('/:id/reset-password', protect, adminOnly, resetStaffPassword)  // admin: reset password
 router.delete('/:id', protect, adminOnly, deleteStaff)
 
 export default router

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { FaBars, FaTimes } from 'react-icons/fa';
 import PageTransition from '../components/PageTransition';
 import API from '../utils/api';
+import { formatDuration } from '../utils/dataCache';
 
 /* Salon-specific background images (different from homepage) */
 const BG_IMAGES = [
@@ -28,8 +29,7 @@ export default function ServiceDetail() {
   const [drawerLoading,          setDrawerLoading]          = useState(false);
   const [drawerOpen,             setDrawerOpen]             = useState(false); // closed by default
   const [bgIdx,                  setBgIdx]                  = useState(0);
-
-  /* ── Rotate background image ─────────────────────────────── */
+  const [allServices,            setAllServices]            = useState([]);
   useEffect(() => {
     const t = setInterval(() => setBgIdx(p => (p + 1) % BG_IMAGES.length), 5000);
     return () => clearInterval(t);
@@ -64,10 +64,13 @@ export default function ServiceDetail() {
     return () => clearTimeout(timer);
   }, [service, loading]);
 
-  /* ── Fetch categories ────────────────────────────────────── */
+  /* ── Fetch categories and all services ────────────────── */
   useEffect(() => {
     API.get('/services/categories/all')
       .then(res => setAllCategories(res.data.data || res.data))
+      .catch(() => {});
+    API.get('/services')
+      .then(res => setAllServices(res.data.data || res.data))
       .catch(() => {});
   }, []);
 
@@ -84,14 +87,7 @@ export default function ServiceDetail() {
   const handleCategoryClick = (cat) => {
     if (activeCategory?._id === cat._id) { setActiveCategory(null); setDrawerServices([]); return; }
     setActiveCategory(cat);
-    setDrawerLoading(true);
-    API.get('/services')
-      .then(res => {
-        const all = res.data.data || res.data;
-        setDrawerServices(all.filter(s => s.category?._id === cat._id || s.category?.name === cat.name));
-      })
-      .catch(() => {})
-      .finally(() => setDrawerLoading(false));
+    setDrawerServices(allServices.filter(s => s.category?._id === cat._id || s.category?.name === cat.name));
   };
 
   const allSelected  = [...selectedSubs, ...selectedDrawerServices];
@@ -128,14 +124,14 @@ export default function ServiceDetail() {
 
         /* ── Category buttons ── */
         .sd-cat-btn {
-          width:100%; text-align:left; padding:10px 14px; border-radius:10px;
+          width:100%; text-align:left; padding:12px 14px; border-radius:10px;
           border:1px solid transparent; background:transparent; color:#D4A8B8;
-          cursor:pointer; font-family:"DM Sans",sans-serif; font-size:13px;
+          cursor:pointer; font-family:"DM Sans",sans-serif; font-size:16px; font-weight:700;
           transition:all 0.22s; display:flex; justify-content:space-between;
-          align-items:center; margin-bottom:4px;
+          align-items:center; margin-bottom:6px;
         }
         .sd-cat-btn:hover { background:rgba(232,160,180,0.07); border-color:rgba(232,160,180,0.2); color:#E8A0B4; }
-        .sd-cat-btn.active { background:rgba(232,160,180,0.12); border-color:rgba(232,160,180,0.35); color:#E8A0B4; }
+        .sd-cat-btn.active { background:rgba(232,160,180,0.12); border-color:rgba(232,160,180,0.35); color:#E8A0B4; font-size:16px; font-weight:800; }
 
         /* ── Service rows in drawer ── */
         .sd-svc-row {
@@ -218,33 +214,34 @@ export default function ServiceDetail() {
       <button
         onClick={() => setDrawerOpen(p => !p)}
         style={{
-          position: 'fixed', top: 75, left: 16, zIndex: 1300,
+          position: 'fixed', top: drawerOpen ? 24 : 75, left: drawerOpen ? 220 : 16, zIndex: 1300,
           background: 'rgba(28,10,26,0.92)', border: '1px solid rgba(201,116,138,0.35)',
-          color: '#C9748A', width: 40, height: 40, borderRadius: '50%',
+          color: '#C9748A', width: 44, height: 44, borderRadius: '50%',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           cursor: 'pointer', backdropFilter: 'blur(12px)',
           boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-          transition: 'all 0.2s ease',
+          transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)',
         }}
         aria-label="Toggle categories"
       >
-        {drawerOpen ? <FaTimes size={14} /> : <FaBars size={14} />}
+        {drawerOpen ? <FaTimes size={16} /> : <FaBars size={14} />}
       </button>
 
-      {/* ════ BACK BUTTON — below navbar ════ */}
+      {/* ════ BACK BUTTON — below hamburger ════ */}
       <button
         onClick={() => navigate(-1)}
         onMouseEnter={e => { e.currentTarget.style.background = 'rgba(201,116,138,0.2)'; e.currentTarget.style.color = '#D4A853'; }}
         onMouseLeave={e => { e.currentTarget.style.background = 'rgba(28,10,26,0.88)'; e.currentTarget.style.color = '#C9748A'; }}
         style={{
-          position: 'fixed', top: 75, left: 68, zIndex: 1300,
+          position: 'fixed', top: 130, left: 16, zIndex: 1200,
           background: 'rgba(28,10,26,0.88)', border: '1px solid rgba(201,116,138,0.3)',
-          color: '#C9748A', height: 40, padding: '0 16px',
+          color: '#C9748A', height: 44, padding: '0 18px',
           borderRadius: 30, display: 'flex', alignItems: 'center', gap: 7,
           cursor: 'pointer', backdropFilter: 'blur(12px)',
-          fontFamily: 'DM Sans', fontSize: 13, fontWeight: 600,
+          fontFamily: 'DM Sans', fontSize: 13, fontWeight: 700,
           boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
           transition: 'all 0.2s ease', whiteSpace: 'nowrap',
+          opacity: drawerOpen ? 0 : 1, pointerEvents: drawerOpen ? 'none' : 'auto',
         }}
       >
         ← Back
@@ -253,10 +250,10 @@ export default function ServiceDetail() {
       {/* ════ LEFT DRAWER ════ */}
       {drawerOpen && <div className="sd-backdrop" onClick={() => setDrawerOpen(false)} />}
       <div className={`sd-left-drawer ${drawerOpen ? 'open' : ''}`}>
-        {/* Drawer header — reduced top padding since hamburger is separate */}
-        <div style={{ padding: '56px 16px 16px', borderBottom: '1px solid rgba(232,160,180,0.1)', flexShrink: 0 }}>
-          <div style={{ fontSize: 9, letterSpacing: 3, textTransform: 'uppercase', color: '#8B6070', fontFamily: '"DM Sans",sans-serif', marginBottom: 5 }}>Browse</div>
-          <div style={{ fontFamily: '"Cormorant Garamond",serif', fontSize: 20, color: '#FAF0F5', fontWeight: 700 }}>Explore More</div>
+        {/* Drawer header */}
+        <div style={{ padding: '24px 16px 16px', borderBottom: '1px solid rgba(232,160,180,0.1)', flexShrink: 0 }}>
+          <div style={{ fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#8B6070', fontFamily: '"DM Sans",sans-serif', marginBottom: 5, fontWeight: 700 }}>Browse</div>
+          <div style={{ fontFamily: '"Cormorant Garamond",serif', fontSize: 26, color: '#FAF0F5', fontWeight: 800 }}>Explore More</div>
           <div style={{ width: 32, height: 2, background: 'linear-gradient(90deg,#E8A0B4,#C9748A)', borderRadius: 2, marginTop: 8 }} />
         </div>
 
@@ -288,8 +285,8 @@ export default function ServiceDetail() {
                         : <div style={{ width: 40, height: 40, borderRadius: 8, background: 'rgba(232,160,180,0.1)', border: '1px solid rgba(232,160,180,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>✂</div>}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ color: isCur ? '#E8A0B4' : '#FAF0F5', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: '"DM Sans",sans-serif' }}>{svc.name}{isCur && ' ✦'}</div>
-                      <div style={{ color: '#D4A853', fontSize: 11, fontFamily: '"DM Sans",sans-serif' }}>Rs. {(svc.price || 0).toLocaleString()}</div>
+                      <div style={{ color: isCur ? '#E8A0B4' : '#FAF0F5', fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: '"DM Sans",sans-serif' }}>{svc.name}{isCur && ' ✦'}</div>
+                      <div style={{ color: '#D4A853', fontSize: 13, fontWeight: 600, fontFamily: '"DM Sans",sans-serif' }}>Rs. {(svc.price || 0).toLocaleString()}</div>
                     </div>
                     {isSel && <div style={{ width: 20, height: 20, borderRadius: '50%', background: '#E8A0B4', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'white', flexShrink: 0 }}>✓</div>}
                   </div>
@@ -392,7 +389,7 @@ export default function ServiceDetail() {
                   padding: '5px 11px', borderRadius: 30,
                 }}>
                   <span style={{ fontSize: 12 }}>⏱</span>
-                  <span style={{ color: '#fff', fontFamily: '"DM Sans",sans-serif', fontSize: 11, fontWeight: 700 }}>{service.duration} min</span>
+                  <span style={{ color: '#fff', fontFamily: '"DM Sans",sans-serif', fontSize: 11, fontWeight: 700 }}>{formatDuration(service.duration)}</span>
                 </div>
               )}
               <div style={{
@@ -566,7 +563,7 @@ function SubCatCard({ sub, isSelected, onToggle }) {
         <div style={{ fontFamily: '"Cormorant Garamond",serif', fontSize: 16, color: '#FFFFFF', marginBottom: 4, fontWeight: 700 }}>{sub.name}</div>
         {sub.description && <div style={{ fontFamily: '"DM Sans",sans-serif', fontSize: 11, color: 'rgba(255,255,255,0.55)', marginBottom: 8, lineHeight: 1.5, fontWeight: 500 }}>{sub.description}</div>}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          {sub.duration && <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', fontFamily: '"DM Sans",sans-serif', fontWeight: 600 }}>⏱ {sub.duration} min</span>}
+          {sub.duration && <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', fontFamily: '"DM Sans",sans-serif', fontWeight: 600 }}>⏱ {formatDuration(sub.duration)}</span>}
           <span style={{ color: '#D4A853', fontSize: 15, fontWeight: 800, fontFamily: '"DM Sans",sans-serif', marginLeft: 'auto' }}>Rs. {(sub.price || 0).toLocaleString()}</span>
         </div>
       </div>

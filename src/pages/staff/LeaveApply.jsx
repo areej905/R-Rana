@@ -2,9 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
 import { FaBell, FaCalendarTimes } from 'react-icons/fa';
 import API from '../../utils/api';
+import { getCached, setCached } from '../../utils/dataCache';
 
 export default function LeaveApply() {
-  const [leaves, setLeaves]           = useState([]);
+  const [leaves, setLeaves]           = useState(() => getCached('myLeaves') || []);
   const [form, setForm]               = useState({ fromDate: '', toDate: '', reason: '' });
   const [submitting, setSubmitting]   = useState(false);
   const [notification, setNotification] = useState(null); // in-page banner
@@ -59,6 +60,7 @@ export default function LeaveApply() {
       });
 
       setLeaves(fresh);
+      setCached('myLeaves', fresh);
     } catch (err) {
       if (!silent) console.error('Fetch leaves error:', err.response?.data || err.message);
     }
@@ -270,7 +272,7 @@ export default function LeaveApply() {
               })}
 
               {leaves.length === 0 && (
-                <tr><td colSpan={5} className="text-center py-4" style={{ color: 'var(--text-muted)' }}>No leave history found</td></tr>
+                <tr><td colSpan={6} className="text-center py-4" style={{ color: 'var(--text-muted)' }}>No leave history found</td></tr>
               )}
             </tbody>
           </table>

@@ -21,6 +21,16 @@ export default function AdminLogin() {
       localStorage.setItem('adminToken', res.data.token);
       localStorage.setItem('adminName', res.data.name);
       localStorage.setItem('adminLoggedIn', 'true');
+      localStorage.setItem('adminId', res.data._id || '');
+
+      // Prefetch dashboard data immediately (background) — data ready before page renders
+      API.get('/reports/dashboard')
+        .then(r => localStorage.setItem('dashboardCache', JSON.stringify({
+          data: r.data,
+          cachedAt: Date.now(),
+        })))
+        .catch(() => {});
+
       toast.success('Welcome back!');
       navigate('/admin/dashboard');
     } catch (err) {

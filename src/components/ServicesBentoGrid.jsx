@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { formatDuration } from '../utils/dataCache';
 
 /**
  * Shared Bento Grid component for Services sections.
@@ -268,7 +269,7 @@ function BentoCard({ service, index, navigate, fixedHeight }) {
               margin: '5px 0 0', fontFamily: '"DM Sans", sans-serif',
               letterSpacing: 1.5, textTransform: 'uppercase',
             }}>
-              {service.duration} min
+              ⏱ {formatDuration(service.duration)}
             </p>
           )}
           {service.discount > 0 && (
