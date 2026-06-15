@@ -48,7 +48,7 @@ export default function ManageDeals() {
     try {
       const data = new FormData();
       data.append('image', file);
-      const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/upload/image`, {
+      const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/upload/image`, {
         method: 'POST', body: data,
       });
       const json = await res.json();

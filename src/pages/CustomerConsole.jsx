@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import { getCached, setCached } from '../utils/dataCache';
 import ReceiptDocument from '../components/ReceiptDocument';
 
-const API_BASE   = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const API_BASE   = import.meta.env.VITE_API_URL || '';
 const getCustomer  = () => { try { return JSON.parse(localStorage.getItem('customerUser') || 'null'); } catch { return null; } };
 const getToken     = () => localStorage.getItem('customerToken') || '';
 const authHeader   = () => ({ Authorization: `Bearer ${getToken()}` });

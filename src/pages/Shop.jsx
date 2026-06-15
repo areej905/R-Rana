@@ -134,7 +134,7 @@ export default function Shop() {
     try {
       const data = new FormData();
       data.append('screenshot', file);
-      const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/upload/payment-proof`, {
+      const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/upload/payment-proof`, {
         method: 'POST',
         body: data,
       });
